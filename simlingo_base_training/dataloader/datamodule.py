@@ -75,10 +75,10 @@ class DataModule(LightningDataModule):
                 bucket_list = list(self.train_partitions.keys())
                 bucket_proportions = [1.0] * len(bucket_list)
                 sample_weights = list(self.train_partitions.values())
-            elif self.predict:
-                bucket_list = ['all']
-                bucket_proportions = [1.0]
-                sample_weights = [1.0]
+            # elif self.predict:
+            #     bucket_list = ['all']
+            #     bucket_proportions = [1.0]
+            #     sample_weights = [1.0]
             else:
                 bucket_list = ['all']
                 bucket_proportions = [1.0]
