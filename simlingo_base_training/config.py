@@ -65,6 +65,26 @@ class DrivingModelConfig:
 
 
 @dataclass
+class DistillDrivingModelConfig(DrivingModelConfig):
+    # Frozen teacher checkpoint path (simlingo_training model)
+    teacher_ckpt: str = "/ocean/projects/cis260009p/huaz/project/simlingo/model/simlingo/checkpoints/epoch=013.ckpt"
+
+    # Distillation loss weights
+    distill_gt_w: float = 1.0        # ground-truth supervised MSE
+    distill_vision_w: float = 0.5    # vision feature MSE
+    distill_query_w: float = 0.5     # trainable-query output MSE
+    distill_waypoint_w: float = 1.0  # waypoint prediction L1
+
+    # Override defaults for distillation training
+    lr: float = 3e-5
+    vision_lr: float = 3e-5
+    predict_route_as_wps: bool = True
+    route_as: str = 'target_point'
+
+    _target_: str = "simlingo_base_training.models.distill_driving.DistillDrivingModel"
+
+
+@dataclass
 class DrivingDataModuleConfig:
     batch_size: int = 16
     num_workers: int = 10
@@ -141,6 +161,7 @@ def register_configs():
     cs.store(name="train_base", node=TrainConfig)
     cs.store(group="data_module", name="driving", node=DrivingDataModuleConfig)
     cs.store(group="model", name="driving", node=DrivingModelConfig)
+    cs.store(group="model", name="distill", node=DistillDrivingModelConfig)
     cs.store(group="model/vision_model", name="llavanext", node=LLaVAnextEncoderConfig)
     cs.store(group="model/vision_model", name="resnet", node=ResnetEncoderConfig)
     cs.store(group="model/vision_model", name="custom_timm", node=CustomTimmEncoderConfig)

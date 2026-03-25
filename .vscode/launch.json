@@ -6,7 +6,7 @@
             "type": "debugpy",
             "request": "attach",
             "connect": {
-                "host": "w003",
+                "host": "v011",
                 "port": 5678
             },
             "pathMappings": [

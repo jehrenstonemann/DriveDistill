@@ -22,10 +22,11 @@ export WANDB__SERVICE_WAIT=300
 export WANDB_MODE=offline
 cd ${WORK_DIR}
 
-python  ${WORK_DIR}/simlingo_base_training/train.py \
-    experiment=custom_timm
+# python -m debugpy --listen 0.0.0.0:5678 --wait-for-client  ${WORK_DIR}/simlingo_training/train.py \
+#     experiment=simlingo_seed1
 
-
+python  ${WORK_DIR}/simlingo_base_training/train_distill.py \
+    experiment=distill_custom_timm
 # simlingo_base_subset_custom_timm
 # simlingo_base_subset_llava_vision_only
 # simlingo_base_subset_resnet
