@@ -19,7 +19,7 @@ defaults:
 # simlingo_training DataModule (inline — teacher needs prompt + InternVL2 images)
 data_module:
   _target_: simlingo_training.dataloader.datamodule.DataModule
-  batch_size: 2
+  batch_size: 6
   num_workers: 5
   use_global_img: False
   train_partitions: null
@@ -55,7 +55,6 @@ data_module:
 
 model:
   teacher_ckpt: "/ocean/projects/cis260009p/huaz/project/simlingo/model/simlingo/checkpoints/epoch=013.ckpt"
-
   # ---- student vision backbone ----
   vision_model:
     _target_: simlingo_base_training.models.encoder.custom_encoder.CustomTimmEncoderModel

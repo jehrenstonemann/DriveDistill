@@ -26,6 +26,7 @@ Loss = distill_gt_w      * L_gt          (student wps vs ground-truth,    MSE)
 """
 
 from typing import Dict, Optional, Tuple
+import time
 
 import torch
 import torch.nn.functional as F
@@ -343,20 +344,32 @@ class DistillDrivingModel(pl.LightningModule):
     # ------------------------------------------------------------------ #
 
     def _teacher_vis_embeds(self, teacher_batch: TeacherDrivingExample) -> Optional[Tensor]:
-        """Extract InternVL2 visual features (before LLM).
-        Returns [B*T*N_patches, tokens_per_patch, D_vis]."""
-
+        """Extract InternVL2 visual features standalone (kept for reference / offline use).
+        Returns [B*NP, tokens_per_patch, D_vis].
+        During training, vis features are obtained for free from forward_model_with_vis().
+        """
         pixel_values = teacher_batch.driving_input.camera_images  # [B, T, N_patches, C, H, W]
         B, T, N_patches, C, H, W = pixel_values.shape
-        # extract_feature expects [B_flat, C, H, W]
         flat = pixel_values.view(B * T * N_patches, C, H, W)
-        vis = self.teacher.vision_model.image_encoder.model.extract_feature(flat)
-        return vis
+        return self.teacher.vision_model.image_encoder.model.extract_feature(flat)
         
 
     # ------------------------------------------------------------------ #
     # Main loss computation
     # ------------------------------------------------------------------ #
+
+    # ------------------------------------------------------------------ #
+    # Timing helpers
+    # ------------------------------------------------------------------ #
+    _timing_step: int = 0
+    _TIMING_INTERVAL: int = 50   # print timing every N steps
+    _TIMING_WARMUP: int = 5      # skip first N steps (GPU warm-up)
+
+    def _sync(self) -> float:
+        """GPU sync + wall-clock timestamp (seconds)."""
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        return time.perf_counter()
 
     def forward_loss(self, teacher_batch: TeacherDrivingExample) -> TrainingOutput:
         """
@@ -364,6 +377,15 @@ class DistillDrivingModel(pl.LightningModule):
         2. Student forward            — converted image_ff_org + speed + target_point
         3. Compute 4 distillation losses
         """
+        do_timing = (
+            DistillDrivingModel._timing_step >= self._TIMING_WARMUP
+            and DistillDrivingModel._timing_step % self._TIMING_INTERVAL == 0
+        )
+        DistillDrivingModel._timing_step += 1
+
+        if do_timing:
+            t0 = self._sync()
+
         # ---------------------------------------------------------------- #
         # 1. TEACHER (frozen)
         # ---------------------------------------------------------------- #
@@ -371,9 +393,17 @@ class DistillDrivingModel(pl.LightningModule):
             # Teacher full adaptor outputs — inference=True → uses prompt_inference (question only,
             # no CoT answer text), so waypoint predictions are NOT conditioned on the answer.
             t_adaptor_dict = self.teacher.adaptors(teacher_batch, inference=False)
-            t_adaptor_feats, t_adaptor_logits = self.teacher.forward_model(
+
+            if do_timing:
+                t1_adaptor = self._sync()
+
+            # Single pass: LLM forward + VLM vis-features captured inside replace_placeholder_tokens_with_vis
+            t_adaptor_feats, t_adaptor_logits, t_vis = self.teacher.forward_model_with_vis(
                 teacher_batch.driving_input, t_adaptor_dict
-            )  # [B, Q_all, D_t]  all adaptors (language + driving) before split
+            )  # [B, Q_all, D_t],  [B, Q_all, V_t],  [B*NP, tokens, D_vis] or None
+
+            if do_timing:
+                t2_llm = self._sync()
 
             # Split by adaptor — mirror teacher's own inference path
             t_by_adaptor = self.teacher.adaptors.split_outputs_by_adaptor(
@@ -386,18 +416,27 @@ class DistillDrivingModel(pl.LightningModule):
                 t_driving_feats
             )
 
-            # Teacher visual features (before LLM, from VLM backbone)
-            t_vis = self._teacher_vis_embeds(teacher_batch)   # [B*T, N_vis, D_vis] or None
+            if do_timing:
+                t3_split = self._sync()
+
+            if do_timing:
+                t4_vis = self._sync()  # no separate VLM pass; t3==t4 confirms the saving
 
         # ---------------------------------------------------------------- #
         # 2. STUDENT
         # ---------------------------------------------------------------- #
         student_example = self._make_student_input(teacher_batch)
 
+        if do_timing:
+            t5_make_input = self._sync()
+
         # Raw student vision embeddings (before speed/route concat)
         s_img = student_example.driving_input.camera_images
         s_vis_raw, _ = self.student.vision_model.forward(s_img, image_sizes=None)
         s_vis = self.student.language_projection(s_vis_raw)    # [B, V_s, D_s]
+
+        if do_timing:
+            t6_s_vis = self._sync()
 
         # Full student forward: vision + speed + route → LLM → adaptor outputs
         s_adaptor_dict = self.student.adaptors(student_example)
@@ -406,12 +445,18 @@ class DistillDrivingModel(pl.LightningModule):
             student_example.driving_input, s_adaptor_embeds
         )  # [B, Q_s, D_s]
 
+        if do_timing:
+            t7_s_llm = self._sync()
+
         # Student GT loss
         gt_loss_dict = self.student.adaptors.compute_loss(
             s_adaptor_feats, s_adaptor_dict, student_example
         )
         gt_losses_only = {k: v for k, v in gt_loss_dict.items() if k.endswith("loss")}
         gt_summary = summarise_losses(gt_losses_only)
+
+        if do_timing:
+            t8_gt_loss = self._sync()
 
         # ---------------------------------------------------------------- #
         # 3. DISTILLATION LOSSES
@@ -452,6 +497,27 @@ class DistillDrivingModel(pl.LightningModule):
                     parts.append(F.l1_loss(s_p, t_p))
             if parts:
                 waypoint_loss = torch.stack(parts).mean()
+
+        if do_timing:
+            t9_distill = self._sync()
+            rank = getattr(self, "global_rank", 0)
+            if rank == 0:
+                def _ms(a, b): return f"{(b - a) * 1000:.1f} ms"
+                total_ms = (t9_distill - t0) * 1000
+                print(
+                    f"\n\033[96m[TIMING] step={DistillDrivingModel._timing_step - 1}  "
+                    f"total={total_ms:.1f} ms\033[0m\n"
+                    f"  Teacher adaptors  (text→embed):  {_ms(t0,       t1_adaptor)}\n"
+                    f"  Teacher LLM+VLM (one pass):      {_ms(t1_adaptor, t2_llm)}\n"
+                    f"  Teacher split+wp predict:        {_ms(t2_llm,    t3_split)}\n"
+                    f"  Teacher VLM extra pass (=0 ok):  {_ms(t3_split,  t4_vis)}\n"
+                    f"  _make_student_input:             {_ms(t4_vis,    t5_make_input)}\n"
+                    f"  Student ViT + lang_proj:         {_ms(t5_make_input, t6_s_vis)}\n"
+                    f"  Student adaptors + LLM fwd:      {_ms(t6_s_vis,  t7_s_llm)}\n"
+                    f"  Student GT loss:                 {_ms(t7_s_llm,  t8_gt_loss)}\n"
+                    f"  Distillation losses:             {_ms(t8_gt_loss, t9_distill)}\n"
+                    , flush=True
+                )
 
         # ---------------------------------------------------------------- #
         # 4. WEIGHTED TOTAL

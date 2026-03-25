@@ -231,7 +231,52 @@ class DrivingModel(pl.LightningModule):
             [logits.size(1) - adaptor_embeds.size(1), adaptor_embeds.size(1)], dim=1
         )
         return adaptor_features, adaptor_logits
-    
+
+    def forward_model_with_vis(
+        self,
+        driving_input: DrivingInput,
+        adaptor_dict: Dict,
+        driving_labels: DrivingLabel = None,
+    ):
+        """Same as forward_model but additionally returns raw VLM visual features.
+
+        Returns:
+            adaptor_features : [B, Q, D]
+            adaptor_logits   : [B, Q, V]
+            vis_features     : [B*NP, tokens_per_patch, D_vis]  (None if no images)
+        """
+        adaptor_dict, vis_features = self.vision_model.image_encoder.replace_placeholder_tokens_with_vis(
+            adaptor_dict=adaptor_dict,
+            pixel_values=driving_input.camera_images,
+            placeholder_values=driving_input.prompt.placeholder_values,
+            wp_encoder=self.wp_encoder,
+        )
+
+        position_ids = None
+        adaptor_embeds = adaptor_dict["inputs"]
+        adaptor_mask = adaptor_dict['inputs_mask']
+
+        input_embeds = adaptor_embeds.to(dtype=self.language_model.model.dtype)
+        attention_mask = adaptor_mask
+
+        outputs = self.language_model.model(
+            attention_mask=attention_mask,
+            position_ids=position_ids,
+            inputs_embeds=input_embeds,
+            output_hidden_states=True,
+            return_dict=True,
+        )
+        features = outputs.hidden_states[-1]
+        logits = outputs[0]
+
+        _, adaptor_features = features.split(
+            [features.size(1) - adaptor_embeds.size(1), adaptor_embeds.size(1)], dim=1
+        )
+        _, adaptor_logits = logits.split(
+            [logits.size(1) - adaptor_embeds.size(1), adaptor_embeds.size(1)], dim=1
+        )
+        return adaptor_features, adaptor_logits, vis_features
+
 
     def forward_loss(self, example: DrivingExample, per_sample=False) -> TrainingOutput:
         """
