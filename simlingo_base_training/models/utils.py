@@ -64,6 +64,10 @@ def configure_params_groups(model: nn.Module, param_groups: Sequence[ParamGroup]
             elif pn.endswith('weight') and isinstance(m, whitelist_weight_modules):
                 # weights of whitelist modules will be weight decayed
                 decay_params.add(fpn)
+            elif '.' not in pn:
+                # bare nn.Parameters that are direct parameters of this module and are
+                # neither weight nor bias (e.g. cls_token, pos_embed in timm ViT models)
+                no_decay_params.add(fpn)
 
     # validate that we considered every parameter
     param_dict = {pn: p for pn, p in model.named_parameters()}

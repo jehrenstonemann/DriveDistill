@@ -33,7 +33,7 @@ class DataModule(LightningDataModule):
 
         self.cfg = cfg
        
-        if 'resnet' in self.encoder_variant:
+        if self.encoder_variant is None or 'resnet' in self.encoder_variant or self.encoder == 'custom_timm':
             self.processor = None
         
         elif self.encoder_variant is not None:
@@ -62,7 +62,7 @@ class DataModule(LightningDataModule):
                     self.llm_tokenizer.pad_token = "[PAD]"
 
             else:
-                self.llm_tokenizer = AutoTokenizer.from_pretrained("meta-llama/Llama-2-7b-hf", token = "ADD_YOUR_TOKEN")
+                self.llm_tokenizer = AutoTokenizer.from_pretrained("NousResearch/Llama-2-7b-hf")
                 self.llm_tokenizer.add_eos_token = True
                 self.llm_tokenizer.add_bos_token = True
                 if self.llm_tokenizer.pad_token is None:

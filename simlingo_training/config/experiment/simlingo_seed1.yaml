@@ -1,6 +1,6 @@
 # @package _global_
 defaults:
-  - /data_module: carla_bucket_v12_dreamer
+  - /data_module: carla_no_buckets
   - /model/vision_model: vlm
   - /data_module/base_dataset: dataset
 
@@ -19,7 +19,7 @@ model:
 
 data_module:
   batch_size: 2 #12
-  num_workers: 8
+  num_workers: 5
   # dreamer_dataset: null
   base_dataset:
     data_path: my_dataset

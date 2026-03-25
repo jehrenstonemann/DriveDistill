@@ -1,0 +1,20 @@
+{
+    "version": "0.20.0",
+    "configurations": [
+        {
+            "name": "Python: Remote Attach (GPU Node)",
+            "type": "debugpy",
+            "request": "attach",
+            "connect": {
+                "host": "w003",
+                "port": 5678
+            },
+            "pathMappings": [
+                {
+                    "localRoot": "${workspaceFolder}",
+                    "remoteRoot": "/ocean/projects/cis260009p/huaz/project/simlingo"
+                }
+            ]
+        }
+    ]
+}

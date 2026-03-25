@@ -26,6 +26,19 @@ class ResnetEncoderConfig:
 
 
 @dataclass
+class CustomTimmEncoderConfig:
+    variant: str = "vit_base_patch16_224"
+    embed_dim: int = 512
+    freeze: bool = False
+    downsample_feature_grid_factor: Optional[int] = 2
+    use_global_img: bool = False
+    target_h: int = 12
+    target_w: int = 24
+
+    _target_: str = "simlingo_base_training.models.encoder.custom_encoder.CustomTimmEncoderModel"
+
+
+@dataclass
 class LanguageModelConfig:
     variant: str = "x-small"
     lora: bool = False
@@ -130,6 +143,7 @@ def register_configs():
     cs.store(group="model", name="driving", node=DrivingModelConfig)
     cs.store(group="model/vision_model", name="llavanext", node=LLaVAnextEncoderConfig)
     cs.store(group="model/vision_model", name="resnet", node=ResnetEncoderConfig)
+    cs.store(group="model/vision_model", name="custom_timm", node=CustomTimmEncoderConfig)
     cs.store(group="model/language_model", name="llm", node=LanguageModelConfig)
 
 
