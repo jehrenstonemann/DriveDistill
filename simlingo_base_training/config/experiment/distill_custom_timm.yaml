@@ -22,7 +22,23 @@ data_module:
   batch_size: 6
   num_workers: 5
   use_global_img: False
-  train_partitions: null
+  train_partitions:
+    all: 0.082
+    acceleration_negative_5: 0.03
+    acceleration_negative_1: 0.03
+    acceleration_positive_1: 0.03
+    acceleration_positive_5: 0.03
+    lateral_control_1_2: 0.12
+    lateral_control_higher_5: 0.12
+    start_from_stop: 0.07
+    vehicle_front: 0.04
+    vehicle_side: 0.08
+    leading_object_vehicle: 0.09
+    leading_object_traffic.stop: 0.07
+    leading_object_traffic.traffic_light: 0.07
+    leading_object_walker: 0.05
+    changed_route: 0.08
+    parkinglane: 0.008
   train_partitions_dreamer: null
   driving_dataset:
     _target_: simlingo_training.dataloader.dataset_driving.Data_Driving
@@ -86,7 +102,7 @@ model:
 
 max_epochs: 30
 seed: 42
-gpus: 1
+gpus: 2
 val_every_n_epochs: 2
 name: distill_custom_timm
 enable_wandb: true
