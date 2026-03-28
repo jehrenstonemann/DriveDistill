@@ -442,7 +442,7 @@ class DistillDrivingModel(pl.LightningModule):
         s_adaptor_dict = self.student.adaptors(student_example)
         s_adaptor_embeds = s_adaptor_dict["inputs"]
         s_adaptor_feats = self.student.forward_model(
-            student_example.driving_input, s_adaptor_embeds
+            student_example.driving_input, s_adaptor_embeds,vis_emb=s_vis
         )  # [B, Q_s, D_s]
 
         if do_timing:

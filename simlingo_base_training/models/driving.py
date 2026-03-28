@@ -148,13 +148,14 @@ class DrivingModel(pl.LightningModule):
                       driving_input: DrivingInput, 
                       adaptor_embeds: Tensor, 
                       driving_labels: DrivingLabel = None,
+                      vis_emb=None
                     #   language_embeds: Tensor = None
                       ) -> Tensor:
         """
         Forward model conditioned on the given driving input.
         """
 
-        vision_embeds, vision_attention_mask = self.get_fixed_input_embeds(driving_input)
+        vision_embeds, vision_attention_mask = self.get_fixed_input_embeds(driving_input,vis_emb)
 
         input_embeds = torch.cat((vision_embeds, adaptor_embeds), dim=1)
         # to dtype of language model
@@ -171,15 +172,17 @@ class DrivingModel(pl.LightningModule):
         )
         return adaptor_outputs
     
-    def get_fixed_input_embeds(self, driving_input: DrivingInput):
+    def get_fixed_input_embeds(self, driving_input: DrivingInput,vision_embeds=None):
         img = driving_input.camera_images #[:, 0, :, :, :] # only use the front camera
         map_route = driving_input.map_route
 
-        vision_embeds, _ = self.vision_model.forward(img, image_sizes=driving_input.image_sizes)
+        if vision_embeds is None:
+            vision_embeds, _ = self.vision_model.forward(img, image_sizes=driving_input.image_sizes)
+            vision_embeds = self.language_projection(vision_embeds)
+            
         attention_mask = None
 
         # n_frames, n_tokens, channels = sizes
-        vision_embeds = self.language_projection(vision_embeds)
         # channels = vision_embeds.size(2)
         BS = vision_embeds.size(0)
         route = self.route_encoder.forward(map_route)

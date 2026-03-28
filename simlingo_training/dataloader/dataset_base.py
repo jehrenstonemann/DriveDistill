@@ -187,8 +187,14 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
                         run_id_dict[run_id_absolut].append(run_id_name)
 
 
-        route_dirs = glob.glob(f"{repo_path}/" + self.data_path + '/data/simlingo/*/*/*/Town*')
-        print(f'Found {len(route_dirs)} routes in {repo_path + self.data_path}')
+        # route_dirs = glob.glob(f"{repo_path}/" + self.data_path + '/data/simlingo/*/*/*/Town*')
+        # print(f'Found {len(route_dirs)} routes in {repo_path + self.data_path}')
+        
+        data_paths = [self.data_path] if isinstance(self.data_path, str) else list(self.data_path)
+        route_dirs = []
+        for dp in data_paths:
+            route_dirs.extend(glob.glob(f"{repo_path}/{dp}/data/simlingo/*/*/*/Town*"))
+        print(f'Found {len(route_dirs)} routes across {data_paths}')
         
         if not self.use_old_towns:
             route_dirs = [route_dir for route_dir in route_dirs if 'lb1_split' not in route_dir]
