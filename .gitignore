@@ -174,3 +174,5 @@ model/simlingo/checkpoints/
 my_dataset/
 software/
 my_files.sqsh
+my_dataset1/
+slurm-17314768.out

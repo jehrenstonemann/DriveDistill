@@ -11,13 +11,12 @@ Teacher forward pipeline (requires simlingo_training DrivingExample):
   5. Split → (adaptor_features, adaptor_logits)
 
 Student forward pipeline (simlingo_base_training DrivingModel):
-  • camera_images from image_ff_org  (original resolution, re-shaped for CustomTimmEncoder)
+  • camera_images from DrivingLabel.image_ff_cropped  (cropped rgb, same as DatasetOutput.image_ff, no InternVL2 preprocess)
   • vehicle_speed + target_point from the same batch
   • ViT → language_projection → concat with speed/route → LLM → adaptor_features
 
 Data used during distillation training:  simlingo_training DataModule
-  (teacher needs the full prompt + InternVL2-preprocessed images + placeholder_values)
-  Student input is derived on-the-fly from image_ff_org, vehicle_speed, target_point.
+  Teacher uses InternVL2 patches in DrivingInput.camera_images; student uses raw cropped image_ff from the label.
 
 Loss = distill_gt_w      * L_gt          (student wps vs ground-truth,    MSE)
      + distill_vision_w  * L_vision      (student vis-embeds vs teacher's VLM vis-embeds, MSE)
@@ -255,7 +254,7 @@ class DistillDrivingModel(pl.LightningModule):
     ) -> Tuple[StudentDrivingInput, StudentDrivingLabel]:
         """Convert a simlingo_training DrivingExample into a base_training DrivingInput+Label.
 
-        image_ff_org  : [B, T, C, H, W]  original resolution (stored in DrivingLabel)
+        camera_images : image_ff_cropped  [B, T, C, H, W]  (cropped rgb, not InternVL2 patches)
         vehicle_speed : [B]  → unsqueeze to [B, 1]
         target_point  : [B, N_tp, 2]  used as map_route for WaypointInputAdaptor
         waypoints     : [B, F, 2]  teacher labels (first 10 steps used for student)
@@ -266,12 +265,16 @@ class DistillDrivingModel(pl.LightningModule):
 
         B = d_in.camera_images.size(0)
 
-        # ---- Images ----
-        # image_ff_org: [B, T, C, H, W]  →  student expects [B, T, N=1, C, H, W]
-        imgs = d_lbl.image_ff_org.float()          # [B, T, C, H, W]
-        if imgs.dim() == 4:                         # [B, C, H, W]  (no T dim)
-            imgs = imgs.unsqueeze(1)               # [B, 1, C, H, W]
-        imgs = imgs.unsqueeze(2)                   # [B, T, 1, C, H, W]
+        # ---- Images: cropped image_ff only (no preprocess_image_batch) ----
+        raw = d_lbl.image_ff_cropped
+        if raw is None:
+            raise RuntimeError(
+                "distillation expects DrivingLabel.image_ff_cropped; use an up-to-date simlingo_training DataModule."
+            )
+        imgs = raw.float()
+        if imgs.dim() == 4:
+            imgs = imgs.unsqueeze(1)
+        imgs = imgs.unsqueeze(2)
 
         # ---- Speed ----
         speed = d_in.vehicle_speed                 # [B] or [B, 1]
@@ -374,7 +377,7 @@ class DistillDrivingModel(pl.LightningModule):
     def forward_loss(self, teacher_batch: TeacherDrivingExample) -> TrainingOutput:
         """
         1. Teacher forward  (frozen)  — full pipeline with prompts
-        2. Student forward            — converted image_ff_org + speed + target_point
+        2. Student forward            — image_ff_cropped + speed + target_point
         3. Compute 4 distillation losses
         """
         do_timing = (

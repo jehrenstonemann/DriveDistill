@@ -6,7 +6,7 @@
 #
 # DataModule : simlingo_training.DataModule
 #   (teacher requires full prompt + InternVL2 images + placeholder_values)
-#   Student input is derived on-the-fly from image_ff_org / target_point / speed.
+#   Student vision: cropped image_ff (DrivingLabel.image_ff_cropped), not InternVL2 patches.
 #
 # Loss = distill_gt_w      * L_gt           (student wps vs GT,          MSE)
 #      + distill_vision_w  * L_vision        (student vs teacher vis-emb, MSE)
@@ -22,23 +22,23 @@ data_module:
   batch_size: 6
   num_workers: 5
   use_global_img: False
-  train_partitions: null
-    # all: 0.082
-    # acceleration_negative_5: 0.03
-    # acceleration_negative_1: 0.03
-    # acceleration_positive_1: 0.03
-    # acceleration_positive_5: 0.03
-    # lateral_control_1_2: 0.12
-    # lateral_control_higher_5: 0.12
-    # start_from_stop: 0.07
-    # vehicle_front: 0.04
-    # vehicle_side: 0.08
-    # leading_object_vehicle: 0.09
-    # leading_object_traffic.stop: 0.07
-    # leading_object_traffic.traffic_light: 0.07
-    # leading_object_walker: 0.05
-    # changed_route: 0.08
-    # parkinglane: 0.008
+  train_partitions: 
+    all: 0.082
+    acceleration_negative_5: 0.03
+    acceleration_negative_1: 0.03
+    acceleration_positive_1: 0.03
+    acceleration_positive_5: 0.03
+    lateral_control_1_2: 0.12
+    lateral_control_higher_5: 0.12
+    start_from_stop: 0.07
+    vehicle_front: 0.04
+    vehicle_side: 0.08
+    leading_object_vehicle: 0.09
+    leading_object_traffic.stop: 0.07
+    leading_object_traffic.traffic_light: 0.07
+    leading_object_walker: 0.05
+    changed_route: 0.08
+    parkinglane: 0.008
   train_partitions_dreamer: null
   driving_dataset:
     _target_: simlingo_training.dataloader.dataset_driving.Data_Driving
@@ -46,8 +46,9 @@ data_module:
   qa_dataset: null
   insteval_dataset: null
   base_dataset:
-    data_path: my_dataset
-    bucket_path: my_dataset
+    # data_path: /tmp/p
+    data_path: my_dataset1
+    bucket_path: my_dataset1
     pred_len: 11
     hist_len: 1
     cut_bottom_quarter: True
@@ -70,7 +71,7 @@ data_module:
     use_1d_wps: False
 
 model:
-  teacher_ckpt: "/ocean/projects/cis260009p/huaz/project/simlingo/model/simlingo/checkpoints/epoch=013.ckpt"
+  teacher_ckpt: "/u/zhua/simlingo/model/simlingo/checkpoints/epoch=013.ckpt"
   # ---- student vision backbone ----
   vision_model:
     _target_: simlingo_base_training.models.encoder.custom_encoder.CustomTimmEncoderModel

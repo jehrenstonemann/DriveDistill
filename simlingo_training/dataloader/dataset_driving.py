@@ -34,70 +34,82 @@ class Data_Driving(BaseDataset):  # pylint: disable=locally-disabled, invalid-na
         """Returns the item at index idx. """
         # Disable threading because the data loader will already split in threads.
         cv2.setNumThreads(0)
+        max_resample_retries = getattr(self, "max_resample_retries", 20)
+        last_exception = None
 
-        data = {}
-        images = self.images[index]
-        measurements = self.measurements[index]
-        sample_start = self.sample_start[index]
-        augment_exists = self.augment_exists[index]
+        for retry_idx in range(max_resample_retries + 1):
+            data = {}
+            images = self.images[index]
+            measurements = self.measurements[index]
+            sample_start = self.sample_start[index]
+            augment_exists = self.augment_exists[index]
 
-        ######################################################
-        ######## load current and future measurements ########
-        ######################################################
-        loaded_measurements, current_measurement, measurement_file_current = self.load_current_and_future_measurements(
-            measurements,
-            sample_start
-            )
-        
-        data['measurement_path'] = measurement_file_current
+            ######################################################
+            ######## load current and future measurements ########
+            ######################################################
+            try:
+                loaded_measurements, current_measurement, measurement_file_current = self.load_current_and_future_measurements(
+                    measurements,
+                    sample_start
+                )
+            except Exception as exc:
+                last_exception = exc
+                bad_path = str(measurements[0], encoding='utf-8')
+                print(
+                    f"[WARN] Skip bad sample (measurement stage), "
+                    f"index={index}, measurement_dir={bad_path}, retry={retry_idx}/{max_resample_retries}, "
+                    f"error_type={type(exc).__name__}: {exc}"
+                )
+                index = random.randint(0, len(self.images) - 1)
+                continue
 
-        # Determine whether the augmented camera or the normal camera is used.
-        if augment_exists and random.random() <= self.img_shift_augmentation_prob and self.img_shift_augmentation:
-            augment_sample = True
-            aug_rotation = current_measurement['augmentation_rotation']
-            aug_translation = current_measurement['augmentation_translation']
-        else:
-            augment_sample = False
-            aug_rotation = 0.0
-            aug_translation = 0.0
+            data['measurement_path'] = measurement_file_current
 
-
-        ######################################################
-        ################## load waypoints ####################
-        ######################################################
-        data = self.load_waypoints(data, loaded_measurements, aug_translation, aug_rotation)
-       
-        speed_rounded = round(current_measurement['speed'], 1)
-        data['speed'] = current_measurement['speed']
-
-        data = self.load_route(data, current_measurement, aug_translation, aug_rotation)
-
-        target_point = np.array(current_measurement['target_point'])
-        target_point = self.augment_target_point(target_point, y_augmentation=aug_translation, yaw_augmentation=aug_rotation)
-        next_target_point = np.array(current_measurement['target_point_next'])
-        next_target_point = self.augment_target_point(next_target_point, y_augmentation=aug_translation, yaw_augmentation=aug_rotation)
-
-        ######################################################
-        ################## get commentary & qa ##################
-        ######################################################
-        commentary_exists = False
-        commentary = ''
-        if self.use_commentary:
-            commentary_file_path = measurement_file_current.replace('measurements', 'commentary').replace('data/', 'commentary/') # TODO: move to config
-            # do not use evaluation routes!!!
-            if 'validation_' in commentary_file_path:
-                commentary_exists = False
+            # Determine whether the augmented camera or the normal camera is used.
+            if augment_exists and random.random() <= self.img_shift_augmentation_prob and self.img_shift_augmentation:
+                augment_sample = True
+                aug_rotation = current_measurement['augmentation_rotation']
+                aug_translation = current_measurement['augmentation_translation']
             else:
-                try:
-                    with gzip.open(commentary_file_path, 'rt') as f:
-                        commentary_file = ujson.load(f)
-                        commentary_exists = True
-                except (FileNotFoundError, ujson.JSONDecodeError):
+                augment_sample = False
+                aug_rotation = 0.0
+                aug_translation = 0.0
+
+            ######################################################
+            ################## load waypoints ####################
+            ######################################################
+            data = self.load_waypoints(data, loaded_measurements, aug_translation, aug_rotation)
+
+            speed_rounded = round(current_measurement['speed'], 1)
+            data['speed'] = current_measurement['speed']
+
+            data = self.load_route(data, current_measurement, aug_translation, aug_rotation)
+
+            target_point = np.array(current_measurement['target_point'])
+            target_point = self.augment_target_point(target_point, y_augmentation=aug_translation, yaw_augmentation=aug_rotation)
+            next_target_point = np.array(current_measurement['target_point_next'])
+            next_target_point = self.augment_target_point(next_target_point, y_augmentation=aug_translation, yaw_augmentation=aug_rotation)
+
+            ######################################################
+            ################## get commentary & qa ##################
+            ######################################################
+            commentary_exists = False
+            commentary = ''
+            if self.use_commentary:
+                commentary_file_path = measurement_file_current.replace('measurements', 'commentary').replace('data/', 'commentary/') # TODO: move to config
+                # do not use evaluation routes!!!
+                if 'validation_' in commentary_file_path:
                     commentary_exists = False
-                    commentary_file = None
+                else:
+                    try:
+                        with gzip.open(commentary_file_path, 'rt') as f:
+                            commentary_file = ujson.load(f)
+                            commentary_exists = True
+                    except (FileNotFoundError, ujson.JSONDecodeError):
+                        commentary_exists = False
+                        commentary_file = None
 
                 if commentary_file is not None:
-
                     commentary = commentary_file['commentary']
                     # we only augment in 60% of the cases and use the default commentary in 40% of the cases
                     # augmentation is used to increase generalization to a broader set of sentences
@@ -115,20 +127,20 @@ class Data_Driving(BaseDataset):  # pylint: disable=locally-disabled, invalid-na
 
                     commentary = commentary.replace('..', '.')
                     commentary = commentary.replace('in in', 'in')
-        
-        qa_exists = False
-        if self.use_qa:
-            qa_path = measurement_file_current.replace('measurements', 'vqa').replace('data/', 'drivelm/')
-            if 'validation_' in qa_path:
-                qa_exists = False
-            else:
-                try:
-                    with gzip.open(qa_path, 'rt') as f:
-                        qa = ujson.load(f)
-                    qa_exists = True
-                except (FileNotFoundError, ujson.JSONDecodeError):
+
+            qa_exists = False
+            if self.use_qa:
+                qa_path = measurement_file_current.replace('measurements', 'vqa').replace('data/', 'drivelm/')
+                if 'validation_' in qa_path:
                     qa_exists = False
-                    qa = None
+                else:
+                    try:
+                        with gzip.open(qa_path, 'rt') as f:
+                            qa = ujson.load(f)
+                        qa_exists = True
+                    except (FileNotFoundError, ujson.JSONDecodeError):
+                        qa_exists = False
+                        qa = None
 
             if qa_exists:
                 qas = qa['QA']
@@ -138,7 +150,7 @@ class Data_Driving(BaseDataset):  # pylint: disable=locally-disabled, invalid-na
                     qa_chosen = random.choice(qas)
                     qa_question = qa_chosen['Q']
                     qa_answer = qa_chosen['A']
-                    
+
                     # TODO: make this nicer!!!
                     if 'There are no pedestrians.' in qa_answer or \
                             'There is no traffic light' in qa_answer or \
@@ -155,7 +167,7 @@ class Data_Driving(BaseDataset):  # pylint: disable=locally-disabled, invalid-na
                             break
                     else:
                         break
-                
+
                 # we only augment in 60% of the cases and use the default QA in 40% of the cases
                 # augmentation is used to increase generalization to a broader set of sentences
                 # but we do not want to overfit to the augmented sentences
@@ -188,7 +200,7 @@ class Data_Driving(BaseDataset):  # pylint: disable=locally-disabled, invalid-na
                         if object_type in qa_answer:
                             qa_answer = qa_answer.replace(object_type, '<OBJECT>')
                             a_objects.append(object_type)
-                    
+
                     q_location = ''
                     a_location = ''
                     for location in locations:
@@ -198,7 +210,7 @@ class Data_Driving(BaseDataset):  # pylint: disable=locally-disabled, invalid-na
                         if location in qa_answer:
                             qa_answer = qa_answer.replace(location, '<LOCATION>')
                             a_location = location
-                        
+
                     q_distance = re.search(r'in (\d+) m', qa_question)
                     qa_question = re.sub(r'in \d+ m', 'in <DISTANCE>', qa_question)
                     a_distance = re.search(r'in (\d+) m', qa_answer)
@@ -207,9 +219,9 @@ class Data_Driving(BaseDataset):  # pylint: disable=locally-disabled, invalid-na
                         q_objects = ['']
                     if len(a_objects)==0:
                         a_objects = ['']
-                    
+
                     # in 40% of the cases we do not augment the question
-                    if len(q_objects) > 1 or len(a_objects) > 1 or random.random() < 0.4: 
+                    if len(q_objects) > 1 or len(a_objects) > 1 or random.random() < 0.4:
                         qa_question = qa_question_org
                         qa_answer = qa_answer_org
                     else:
@@ -228,100 +240,111 @@ class Data_Driving(BaseDataset):  # pylint: disable=locally-disabled, invalid-na
                             print(f"WARNING: {qa_answer} not in a_augment. Using default answer.")
                             qa_answer = qa_answer_org
 
-        ######################################################
-        ######## load navigational_conditioning ########
-        ######################################################
-        target_options, placeholder_values = self.get_navigational_conditioning( data, current_measurement, target_point, next_target_point)
-            
-        answer = ''
+            ######################################################
+            ######## load navigational_conditioning ########
+            ######################################################
+            target_options, placeholder_values = self.get_navigational_conditioning(data, current_measurement, target_point, next_target_point)
 
-        prompt_random = random.random()
-        
-        if self.use_commentary and commentary_exists and prompt_random < self.prompt_probabilities['commentary']:
-            if random.random() < 0.2: # 20% of the time we give commentary as prompt
-                if random.random() < 0.5:
-                    prompt = f"Current speed: {speed_rounded} m/s. {random.choice(target_options)} {commentary} Predict the waypoints."
+            answer = ''
+            prompt_random = random.random()
+
+            if self.use_commentary and commentary_exists and prompt_random < self.prompt_probabilities['commentary']:
+                if random.random() < 0.2: # 20% of the time we give commentary as prompt
+                    if random.random() < 0.5:
+                        prompt = f"Current speed: {speed_rounded} m/s. {random.choice(target_options)} {commentary} Predict the waypoints."
+                    else:
+                        prompt = f"Current speed: {speed_rounded} m/s. Command: {commentary} Predict the waypoints."
+                    answer = f"Waypoints:"
                 else:
-                    prompt = f"Current speed: {speed_rounded} m/s. Command: {commentary} Predict the waypoints."
-                answer = f"Waypoints:"
+                    # 80% of the time we want to predict commentary
+                    prompt = f"Current speed: {speed_rounded} m/s. {random.choice(target_options)} What should the ego do next?"
+                    answer = f"{commentary} Waypoints:"
+                self.num_sampled_per_type['commentary'] += 1
+
+            elif self.use_qa and qa_exists and prompt_random < (self.prompt_probabilities['qa'] + self.prompt_probabilities['commentary']):
+                prompt = f"Current speed: {speed_rounded} m/s. {random.choice(target_options)} Q: {qa_question}"
+                answer = f"A: {qa_answer}"
+                self.num_sampled_per_type['qa'] += 1
+
             else:
-                # 80% of the time we want to predict commentary
-                prompt = f"Current speed: {speed_rounded} m/s. {random.choice(target_options)} What should the ego do next?"
-                answer = f"{commentary} Waypoints:"
-            self.num_sampled_per_type['commentary'] += 1
-            
-        elif self.use_qa and qa_exists and prompt_random < (self.prompt_probabilities['qa'] + self.prompt_probabilities['commentary']):
-            prompt = f"Current speed: {speed_rounded} m/s. {random.choice(target_options)} Q: {qa_question}"
-            answer = f"A: {qa_answer}"
-            self.num_sampled_per_type['qa'] += 1
-            
-        else:
-            prompt = f"Current speed: {speed_rounded} m/s. {random.choice(target_options)} Predict the waypoints."
-            answer = f"Waypoints:"
-            self.num_sampled_per_type['driving'] += 1
+                prompt = f"Current speed: {speed_rounded} m/s. {random.choice(target_options)} Predict the waypoints."
+                answer = f"Waypoints:"
+                self.num_sampled_per_type['driving'] += 1
 
-        # recalculate the probabilties after warmup (when more than 1000 samples have been sampled)
-        # we do this in case we dont have qa or commentary for every sample otherwise it would lead to undersampling one of those
-        if sum(self.num_sampled_per_type.values()) > 10000 and sum(self.num_sampled_per_type.values()) % 10000 == 0:
-            self.prompt_probabilities = {key: 1/value for key, value in self.num_sampled_per_type.items()}
-            self.prompt_probabilities = {key: value/sum(self.prompt_probabilities.values()) for key, value in self.prompt_probabilities.items()}
-            print(f"Prompt probabilities: {self.prompt_probabilities}")
-            print(f"Number of samples per type: {self.num_sampled_per_type}")
-            
-        answer = answer.replace('..', '.')
-        prompt = prompt.replace('..', '.')
+            # recalculate the probabilties after warmup (when more than 1000 samples have been sampled)
+            # we do this in case we dont have qa or commentary for every sample otherwise it would lead to undersampling one of those
+            if sum(self.num_sampled_per_type.values()) > 10000 and sum(self.num_sampled_per_type.values()) % 10000 == 0:
+                self.prompt_probabilities = {key: 1/value for key, value in self.num_sampled_per_type.items()}
+                self.prompt_probabilities = {key: value/sum(self.prompt_probabilities.values()) for key, value in self.prompt_probabilities.items()}
+                print(f"Prompt probabilities: {self.prompt_probabilities}")
+                print(f"Number of samples per type: {self.num_sampled_per_type}")
 
-        ######################################################
-        ######## load current and past images ########
-        ######################################################
-        data = self.load_images(data, images, augment_sample=augment_sample)
-        
+            answer = answer.replace('..', '.')
+            prompt = prompt.replace('..', '.')
 
-        conversation_answer = [
-            {
-            "role": "assistant",
-            "content": [
-                {"type": "text", "text": f"{answer}"},
-                ],
-            },
-        ]
-        conversation_all = [
-            {
-            "role": "user",
-            "content": [
-                {"type": "text", "text": f"{prompt}"},
-                {"type": "image"},
-                ],
-            },
-            {
-            "role": "assistant",
-            "content": [
-                {"type": "text", "text": f"{answer}"},
-                ],
-            }
-        ]
-        
-        images = [data['rgb']]
+            ######################################################
+            ######## load current and past images ########
+            ######################################################
+            try:
+                data = self.load_images(data, images, augment_sample=augment_sample)
+            except Exception as exc:
+                last_exception = exc
+                print(
+                    f"[WARN] Skip bad sample (image/feature stage), "
+                    f"index={index}, measurement_path={measurement_file_current}, retry={retry_idx}/{max_resample_retries}, "
+                    f"error_type={type(exc).__name__}: {exc}"
+                )
+                index = random.randint(0, len(self.images) - 1)
+                continue
 
-        data_new = DatasetOutput(
-            conversation = conversation_all,
-            answer = conversation_answer,
-            image_ff = data['rgb'],
-            image_ff_org_size=data['rgb_org_size'],
-            waypoints = data["waypoints"],
-            waypoints_1d = data["waypoints_1d"],
-            path = data['route_adjusted'],
-            target_points = data['target_points'],
-            speed = data['speed'],
-            placeholder_values = placeholder_values,
-            measurement_path = data['measurement_path'],
-            dataset = 'driving',
+            conversation_answer = [
+                {
+                    "role": "assistant",
+                    "content": [
+                        {"type": "text", "text": f"{answer}"},
+                    ],
+                },
+            ]
+            conversation_all = [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": f"{prompt}"},
+                        {"type": "image"},
+                    ],
+                },
+                {
+                    "role": "assistant",
+                    "content": [
+                        {"type": "text", "text": f"{answer}"},
+                    ],
+                }
+            ]
+
+            data_new = DatasetOutput(
+                conversation=conversation_all,
+                answer=conversation_answer,
+                image_ff=data['rgb'],
+                image_ff_org_size=data['rgb_org_size'],
+                waypoints=data["waypoints"],
+                waypoints_1d=data["waypoints_1d"],
+                path=data['route_adjusted'],
+                target_points=data['target_points'],
+                speed=data['speed'],
+                placeholder_values=placeholder_values,
+                measurement_path=data['measurement_path'],
+                dataset='driving',
+            )
+
+            if VIZ_DATA:
+                # front image with path and waypoints and commentary
+                self.visualise_cameras(data_new, commentary, data['route_adjusted'], data['waypoints'], options=None, prompt=prompt, answer=answer, name="img")
+            return data_new
+
+        raise RuntimeError(
+            f"Failed to fetch a valid sample after {max_resample_retries + 1} attempts. "
+            f"Last error: {last_exception}"
         )
-        
-        if VIZ_DATA:
-            # front image with path and waypoints and commentary
-            self.visualise_cameras(data_new, commentary, data['route_adjusted'], data['waypoints'], options=None, prompt=prompt, answer=answer, name="img")
-        return data_new
 
 
 if __name__ == "__main__":
