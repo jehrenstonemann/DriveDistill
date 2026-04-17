@@ -179,12 +179,19 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
                     run_id_path = Path(run_id)
                     run_id_parent = run_id_path.parent
                     run_id_name = run_id_path.name
-                    run_id_absolut = str(run_id_parent)
-                    run_id_absolut = f"{repo_path}/{str(run_id_parent)}"
-                    if run_id_absolut not in run_id_dict:
-                        run_id_dict[run_id_absolut] = [run_id_name]
+                    # Use only the suffix after 'data/simlingo/' as the key so that
+                    # absolute multi-directory data_paths match correctly regardless
+                    # of their top-level prefix.
+                    parent_str = str(run_id_parent)
+                    _marker = 'data/simlingo/'
+                    if _marker in parent_str:
+                        run_id_key = _marker + parent_str.split(_marker, 1)[1]
                     else:
-                        run_id_dict[run_id_absolut].append(run_id_name)
+                        run_id_key = f"{repo_path}/{parent_str}"
+                    if run_id_key not in run_id_dict:
+                        run_id_dict[run_id_key] = [run_id_name]
+                    else:
+                        run_id_dict[run_id_key].append(run_id_name)
 
 
         # route_dirs = glob.glob(f"{repo_path}/" + self.data_path + '/data/simlingo/*/*/*/Town*')
@@ -193,7 +200,10 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
         data_paths = [self.data_path] if isinstance(self.data_path, str) else list(self.data_path)
         route_dirs = []
         for dp in data_paths:
-            route_dirs.extend(glob.glob(f"{repo_path}/{dp}/data/simlingo/*/*/*/Town*"))
+            base_dp = dp if os.path.isabs(dp) else os.path.join(repo_path, dp)
+            pattern = os.path.join(base_dp, "data", "simlingo", "*", "*", "*", "Town*")
+            route_dirs.extend(glob.glob(pattern))
+
         print(f'Found {len(route_dirs)} routes across {data_paths}')
         
         if not self.use_old_towns:
@@ -298,8 +308,14 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
                  
                 if self.bucket_name is not None and self.bucket_name != "all":
                     measurement_file_path = Path(measurement_file)
-                    if str(measurement_file_path.parent) in run_id_dict:
-                        if measurement_file_path.name not in run_id_dict[str(measurement_file_path.parent)]:
+                    _parent_str = str(measurement_file_path.parent)
+                    _marker = 'data/simlingo/'
+                    if _marker in _parent_str:
+                        _lookup_key = _marker + _parent_str.split(_marker, 1)[1]
+                    else:
+                        _lookup_key = _parent_str
+                    if _lookup_key in run_id_dict:
+                        if measurement_file_path.name not in run_id_dict[_lookup_key]:
                             if "measurement_file_not_in_bucket" not in fail_reasons:
                                 fail_reasons["measurement_file_not_in_bucket"] = 1
                             else:
@@ -372,10 +388,12 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
         # Since we load measurements for future time steps, we load and store them separately
         for i in range(self.hist_len):
             measurement_file = str(measurements[0], encoding='utf-8') + (f'/{(sample_start + i):04}.json.gz')
-
-            with gzip.open(measurement_file, 'rt') as f1:
-                measurements_i = ujson.load(f1)
-            loaded_measurements.append(measurements_i)
+            try:
+                with gzip.open(measurement_file, 'rt') as f1:
+                    measurements_i = ujson.load(f1)
+                loaded_measurements.append(measurements_i)
+            except ujson.JSONDecodeError as e:
+                raise RuntimeError(f"Invalid JSON in measurement file: {measurement_file}") from e
 
         end = self.pred_len + self.hist_len
         start = self.hist_len
@@ -390,6 +408,10 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
             except FileNotFoundError:
                 # If the file is not found, we just use the last available measurement
                 print(f"File not found: {measurement_file}")
+                loaded_measurements.append(loaded_measurements[-1])
+            except ujson.JSONDecodeError:
+                # If JSON is corrupted, print the exact path and fall back to the last available measurement.
+                print(f"Invalid JSON in measurement file: {measurement_file}")
                 loaded_measurements.append(loaded_measurements[-1])
         current_measurement = loaded_measurements[self.hist_len - 1]
         measurement_file_current = str(measurements[0], encoding='utf-8') + (f'/{(sample_start + start-1):04}.json.gz')
@@ -461,6 +483,10 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
                 raise FileNotFoundError
 
             images_i = cv2.imread(images_path, cv2.IMREAD_COLOR)
+            if images_i is None:
+                # File exists but is unreadable/corrupted for OpenCV.
+                print(f"Unreadable image file: {images_path}")
+                raise FileNotFoundError(images_path)
             images_i = cv2.cvtColor(images_i, cv2.COLOR_BGR2RGB)
 
             if self.img_augmentation: # and random.random() <= self.img_augmentation_prob:

@@ -19,26 +19,26 @@ defaults:
 # simlingo_training DataModule (inline — teacher needs prompt + InternVL2 images)
 data_module:
   _target_: simlingo_training.dataloader.datamodule.DataModule
-  batch_size: 6
+  batch_size: 10
   num_workers: 5
   use_global_img: False
-  train_partitions: null
-    # all: 0.082
-    # acceleration_negative_5: 0.03
-    # acceleration_negative_1: 0.03
-    # acceleration_positive_1: 0.03
-    # acceleration_positive_5: 0.03
-    # lateral_control_1_2: 0.12
-    # lateral_control_higher_5: 0.12
-    # start_from_stop: 0.07
-    # vehicle_front: 0.04
-    # vehicle_side: 0.08
-    # leading_object_vehicle: 0.09
-    # leading_object_traffic.stop: 0.07
-    # leading_object_traffic.traffic_light: 0.07
-    # leading_object_walker: 0.05
-    # changed_route: 0.08
-    # parkinglane: 0.008
+  train_partitions: 
+    all: 0.082
+    acceleration_negative_5: 0.03
+    acceleration_negative_1: 0.03
+    acceleration_positive_1: 0.03
+    acceleration_positive_5: 0.03
+    lateral_control_1_2: 0.12
+    lateral_control_higher_5: 0.12
+    start_from_stop: 0.07
+    vehicle_front: 0.04
+    vehicle_side: 0.08
+    leading_object_vehicle: 0.09
+    leading_object_traffic.stop: 0.07
+    leading_object_traffic.traffic_light: 0.07
+    leading_object_walker: 0.05
+    changed_route: 0.08
+    parkinglane: 0.008
   train_partitions_dreamer: null
   driving_dataset:
     _target_: simlingo_training.dataloader.dataset_driving.Data_Driving
@@ -46,7 +46,17 @@ data_module:
   qa_dataset: null
   insteval_dataset: null
   base_dataset:
-    data_path: my_dataset
+    data_path: 
+      - ./mnt/dataset_0
+      - ./mnt/dataset_1
+      - ./mnt/dataset_2
+      - ./mnt/dataset_3
+      - ./mnt/dataset_4
+      - ./mnt/dataset_5
+      - ./mnt/dataset_6
+      - ./mnt/dataset_7
+      - ./mnt/dataset_8
+      - ./mnt/dataset_9
     bucket_path: my_dataset
     pred_len: 11
     hist_len: 1
@@ -102,7 +112,7 @@ model:
 
 max_epochs: 30
 seed: 42
-gpus: 1
+gpus: 2
 val_every_n_epochs: 2
 name: distill_custom_timm
 enable_wandb: true
