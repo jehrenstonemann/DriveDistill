@@ -11,6 +11,9 @@ It must not be modified and is for reference only!
 """
 
 from __future__ import print_function
+
+import os
+import json
 import signal
 import sys
 import time
@@ -49,6 +52,13 @@ class ScenarioManager(object):
         """
         Setups up the parameters, which will be filled at load_scenario()
         """
+
+        self._current_frame = None
+        self._current_sim_time = None
+        self._route_save_dir = None
+        self._event_log = []
+        self._logged_event_keys = set()
+
         self.route_index = None
         self.scenario = None
         self.scenario_tree = None
@@ -93,6 +103,12 @@ class ScenarioManager(object):
         """
         Reset all parameters
         """
+
+        self._current_frame = None
+        self._current_sim_time = None
+        self._route_save_dir = None
+        self._event_log = []
+        self._logged_event_keys = set()
         self._timestamp_last_run = 0.0
         self.scenario_duration_system = 0.0
         self.scenario_duration_game = 0.0
@@ -104,6 +120,33 @@ class ScenarioManager(object):
         self._spectator = None
         self._watchdog = None
         self._agent_watchdog = None
+
+    def set_route_save_dir(self, route_save_dir):
+        self._route_save_dir = route_save_dir
+
+    def log_event(self, event_type, message="", frame=None, sim_time=None):
+        event_frame = self._current_frame if frame is None else int(frame)
+        event_sim_time = self._current_sim_time if sim_time is None else float(sim_time)
+
+        key = (event_type, event_frame, message)
+        if key in self._logged_event_keys:
+            return
+
+        self._logged_event_keys.add(key)
+        self._event_log.append({
+            "frame": event_frame,
+            "sim_time": event_sim_time,
+            "event": event_type,
+            "message": message,
+        })
+
+    def dump_event_log(self):
+        if not self._route_save_dir:
+            return
+        os.makedirs(self._route_save_dir, exist_ok=True)
+        event_log_path = os.path.join(self._route_save_dir, "event_log.json")
+        with open(event_log_path, "w") as f:
+            json.dump(self._event_log, f, indent=2)
 
     def load_scenario(self, scenario, agent, route_index, rep_number):
         """
@@ -168,6 +211,11 @@ class ScenarioManager(object):
             CarlaDataProvider.get_world().tick(self._timeout)
 
         timestamp = CarlaDataProvider.get_world().get_snapshot().timestamp
+        snapshot = CarlaDataProvider.get_world().get_snapshot()
+        timestamp = snapshot.timestamp
+
+        self._current_frame = int(snapshot.frame)
+        self._current_sim_time = float(timestamp.elapsed_seconds)
 
         if self._timestamp_last_run < timestamp.elapsed_seconds and self._running:
             self._timestamp_last_run = timestamp.elapsed_seconds

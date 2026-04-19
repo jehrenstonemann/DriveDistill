@@ -11,7 +11,7 @@ CARLA Challenge Evaluator Routes
 Provisional code to evaluate Autonomous Agents for the CARLA Autonomous Driving challenge
 """
 from __future__ import print_function
-
+import json
 import traceback
 import argparse
 
@@ -128,6 +128,7 @@ class LeaderboardEvaluator(object):
 
         # Create the ScenarioManager
         self.manager = ScenarioManager(args.timeout, self.statistics_manager, args.debug)
+        self.statistics_manager.set_scenario_manager(self.manager)
 
         # Time control for summary purposes
         self._start_time = GameTime.get_time()
@@ -329,6 +330,8 @@ class LeaderboardEvaluator(object):
         currentDateAndTime = datetime.now()
         currentTime = currentDateAndTime.strftime("%m_%d_%H_%M_%S")
         save_name = f"{route_name}_{town_name}_{scenario_name}_{weather_id}_{currentTime}"
+        route_save_dir = os.path.join(os.path.dirname(args.checkpoint), "viz", f"{config.index:03d}", save_name)
+        os.makedirs(route_save_dir, exist_ok=True)
         self.statistics_manager.create_route_data(route_name, scenario_name, weather_id, save_name, town_name, config.index)
 
         print("\033[1m> Loading the world\033[0m", flush=True)
@@ -407,14 +410,18 @@ class LeaderboardEvaluator(object):
             return True
 
         print("\033[1m> Running the route\033[0m", flush=True)
-
+        recording_started = False
         # Run the scenario
         try:
             # Load scenario and run it
             if args.record:
-                self.client.start_recorder("{}/{}_rep{}.log".format(args.record, config.name, config.repetition_index))
+                record_path = os.path.join(route_save_dir, "carla_recording.log")
+                self.client.start_recorder(record_path)
+                recording_started = True
+            
             self.manager.load_scenario(self.route_scenario, self.agent_instance, config.index, config.repetition_index)
             self.manager.tick_count = 0
+            self.manager.set_route_save_dir(route_save_dir)
             self.manager.run_scenario()
 
         except AgentError:
@@ -436,14 +443,19 @@ class LeaderboardEvaluator(object):
 
             entry_status, crash_message = FAILURE_MESSAGES["Simulation"]
 
+        finally:
+            if recording_started:
+                try:
+                    self.client.stop_recorder()
+                except Exception:
+                    pass
+
         # Stop the scenario
         try:
             print("\033[1m> Stopping the route\033[0m", flush=True)
             self.manager.stop_scenario()
             self._register_statistics(config.index, entry_status, crash_message)
-
-            if args.record:
-                self.client.stop_recorder()
+            self.manager.dump_event_log()
 
             self._cleanup()
 

@@ -38,19 +38,19 @@ def bash_file_bench2drive(job, port, tm_port, partition_name):
             rsh.write(f'''#!/bin/bash
 #SBATCH --job-name={cfg["agent"]}_{seed}_{cfg["benchmark"]}_{route_id}
 #SBATCH --partition={partition_name}
+#SBATCH --account=bgpb-delta-gpu
 #SBATCH -o {log_file}
 #SBATCH -e {err_file}
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=40gb
-#SBATCH --time=3-00:00
+#SBATCH --time=04:00:00
 #SBATCH --gres=gpu:1
 
 echo JOB ID $SLURM_JOB_ID
 
 source ~/.bashrc
-. ~/software/anaconda3/etc/profile.d/conda.sh # idk why i need to do this, bashrc should be enough
 conda activate simlingo # TODO: change to your conda env
 cd {cfg["repo_root"]}
 
@@ -74,7 +74,8 @@ python -u {cfg["repo_root"]}/Bench2Drive/leaderboard/leaderboard/leaderboard_eva
 --agent-config={cfg["checkpoint"]} \
 --traffic-manager-seed={seed} \
 --port={port} \
---traffic-manager-port={tm_port}
+--traffic-manager-port={tm_port} \
+--record=1
 ''')
 
 
@@ -170,22 +171,21 @@ def kill_dead_jobs(jobs):
 
 configs = [
     {
-    "agent": "simlingo",
-    "checkpoint": "/PATH/TO/REPO/outputs/simlingo/checkpoints/epoch=013.ckpt/pytorch_model.pt",
-    "benchmark": "bench2drive",
-    "route_path": "/PATH/TO/REPO/leaderboard/data/bench2drive_split",
-    "seeds": [1,2,3], # TODO: change depending on how many eval seeds you wanna run (paper uses one eval seed on three train seeds)
-    "tries": 2,
-    "out_root": "/PATH/TO/REPO/eval_results/Bench2Drive",
-    "carla_root": "~/software/carla0915",
-    "repo_root": "/PATH/TO/REPO",
-    "agent_file": "/PATH/TO/REPO/team_code/agent_simlingo.py",
-    "team_code": "team_code",
-    "agent_config": "not_used",
-    "username": "YOUR_USERNAME"
+        "agent": "simlingo",
+        "checkpoint": "/u/xhuang10/code/simlingo/simlingo_weights/simlingo/checkpoints/epoch=013.ckpt/pytorch_model.pt",
+        "benchmark": "bench2drive",
+        "route_path": "/u/xhuang10/code/simlingo/debug_routes_one",
+        "seeds": [1],
+        "tries": 1,
+        "out_root": "/u/xhuang10/code/simlingo/eval_results/Bench2Drive",
+        "carla_root": "~/software/carla0915",
+        "repo_root": "/u/xhuang10/code/simlingo",
+        "agent_file": "/u/xhuang10/code/simlingo/team_code/agent_simlingo.py",
+        "team_code": "team_code",
+        "agent_config": "not_used",
+        "username": "xhuang10"
     }
-    ] # TODO: change to your paths and model, you can add multiple configs here, whch get evaluated after each other
-
+]
 
 # %%
 job_queue = []
@@ -243,7 +243,7 @@ carla_tm_ports = set(range(30000, 40000, 50))
 # %%
 jobs = len(job_queue)
 progress = tqdm(total = jobs)
-partition_name = "2080-galvani"
+partition_name = "gpuA100x4"
 while job_queue:
     kill_dead_jobs(job_queue)
     job_queue = filter_completed(job_queue)
@@ -285,7 +285,7 @@ while job_queue:
         carla_tm_port_start = next(iter(carla_tm_ports.difference(used_ports)))
 
         if job["cfg"]["benchmark"].lower() == "bench2drive":
-            bash_file_bench2drive(job, carla_tm_port_start, carla_world_port_start, partition_name)
+            bash_file_bench2drive(job, carla_world_port_start, carla_tm_port_start, partition_name)
             job["ports"] = {carla_world_port_start, carla_tm_port_start}
         else:
             raise NotImplementedError(f"Benchmark {job['cfg']['benchmark']} not implemented.")
