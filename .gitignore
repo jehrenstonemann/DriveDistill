@@ -187,3 +187,5 @@ eval_results2/
 eval_results3/
 slurm-*
 outputs
+eval_result/
+eval_result2/
