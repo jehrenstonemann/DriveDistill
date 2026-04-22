@@ -25,7 +25,9 @@ def main(cfg: TrainConfig):
 
     qa_dataset = cfg.data_module.qa_dataset
     insteval_dataset = cfg.data_module.insteval_dataset
-    load_path = '/YOUR_PATH/outputs/simlingo/checkpoints/epoch=013.ckpt'
+
+    # change this to the path to checkpoint
+    load_path = '/u/xhuang10/code/simlingo_weights/simlingo/checkpoints/epoch=013.ckpt/pytorch_model.pt'
     if load_path is not None:
         load_path_config = Path(load_path).parent.parent / '.hydra/config.yaml'
         cfg = OmegaConf.load(load_path_config)

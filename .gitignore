@@ -168,6 +168,14 @@ cython_debug/
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
 #.idea/
 .DS_Store
+/database/
+/pretrained/
+/outputs/
+/simlingo_weights/
+*.pt
+*.pth
+*.ckpt
+*.safetensors
 .conda_cache/
 b2d/
 model/simlingo/checkpoints/
@@ -181,4 +189,6 @@ eval_results3/
 slurm-*
 slurm-17314768.out
 outputs
+eval_result/
+eval_result2/
 

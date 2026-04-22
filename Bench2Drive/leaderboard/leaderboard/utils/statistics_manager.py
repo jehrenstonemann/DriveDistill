@@ -198,12 +198,32 @@ class StatisticsManager(object):
     """
 
     def __init__(self, endpoint, debug_endpoint):
+        self._scenario_manager = None
         self._scenario = None
         self._route_length = 0
         self._total_routes = 0
         self._results = Results()
         self._endpoint = endpoint
         self._debug_endpoint = debug_endpoint
+
+    def set_scenario_manager(self, scenario_manager):
+        self._scenario_manager = scenario_manager
+
+    def _event_type_to_name(self, event_type):
+        mapping = {
+            TrafficEventType.COLLISION_STATIC: 'collisions_layout',
+            TrafficEventType.COLLISION_PEDESTRIAN: 'collisions_pedestrian',
+            TrafficEventType.COLLISION_VEHICLE: 'collisions_vehicle',
+            TrafficEventType.TRAFFIC_LIGHT_INFRACTION: 'red_light',
+            TrafficEventType.STOP_INFRACTION: 'stop_infraction',
+            TrafficEventType.OUTSIDE_ROUTE_LANES_INFRACTION: 'outside_route_lanes',
+            TrafficEventType.MIN_SPEED_INFRACTION: 'min_speed_infractions',
+            TrafficEventType.YIELD_TO_EMERGENCY_VEHICLE: 'yield_emergency_vehicle_infractions',
+            TrafficEventType.SCENARIO_TIMEOUT: 'scenario_timeouts',
+            TrafficEventType.ROUTE_DEVIATION: 'route_dev',
+            TrafficEventType.VEHICLE_BLOCKED: 'vehicle_blocked',
+        }
+        return mapping.get(event_type, str(event_type))
 
     def add_file_records(self, endpoint):
         """Reads a file and saves its records onto the statistics manager"""
@@ -384,6 +404,22 @@ class StatisticsManager(object):
 
             for node in self._scenario.get_criteria():
                 for event in node.events:
+                    if self._scenario_manager is not None:
+                        try:
+                            event_frame = event.get_frame()
+                        except Exception:
+                            event_frame = None
+
+                        try:
+                            event_message = event.get_message()
+                        except Exception:
+                            event_message = ""
+
+                        self._scenario_manager.log_event(
+                            self._event_type_to_name(event.get_type()),
+                            message=event_message,
+                            frame=event_frame
+                        )
                     # Traffic events that substract a set amount of points
                     if event.get_type() in PENALTY_VALUE_DICT:
                         score_penalty *= PENALTY_VALUE_DICT[event.get_type()]
