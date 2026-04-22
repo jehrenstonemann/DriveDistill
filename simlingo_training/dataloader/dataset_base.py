@@ -179,6 +179,9 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
                     run_id_path = Path(run_id)
                     run_id_parent = run_id_path.parent
                     run_id_name = run_id_path.name
+                    # Use only the suffix after 'data/simlingo/' as the key so that
+                    # absolute multi-directory data_paths match correctly regardless
+                    # of their top-level prefix.
                     parent_str = str(run_id_parent)
                     _marker = 'data/simlingo/'
                     if _marker in parent_str:
