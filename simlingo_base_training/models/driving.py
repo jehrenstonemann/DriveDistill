@@ -305,23 +305,59 @@ class DrivingModel(pl.LightningModule):
         predictions = pred_labels['waypoints_prediction'].detach().cpu().numpy()
         labels = pred_labels['waypoints_label'].detach().cpu().numpy()
 
+        # ---- Language generation ----
+        lang_texts = []
+        gt_texts = []
+        if self.enable_language:
+            driving_input = batch.driving_input
+            vision_embeds, _ = self.get_fixed_input_embeds(driving_input)
+            inputs = self.adaptors(batch)
+            adaptor_embeds = inputs["inputs"]
+            input_embeds = torch.cat([vision_embeds, adaptor_embeds], dim=1)
+            input_embeds = input_embeds.to(dtype=self.language_model.model.dtype)
+            sampled_tokens, _ = self.language_model.greedy_sample(
+                input_embeds,
+                eos_token_id=self.eos_token_id,
+                max_new_tokens=100,
+            )
+            lang_texts = self.language_model.tokenizer.batch_decode(
+                sampled_tokens, skip_special_tokens=True
+            )
+            # Decode GT commentary from language_tokens
+            if batch.driving_label.language_tokens is not None:
+                gt_tokens = batch.driving_label.language_tokens
+                gt_texts = self.language_model.tokenizer.batch_decode(
+                    gt_tokens, skip_special_tokens=True
+                )
+
         for i in range(len(per_sample_losses)):
             self.all_losses[batch.run_id[i]] = per_sample_losses[i]
-            self.all_predictions[batch.run_id[i]] = (per_sample_losses[i], predictions[i], labels[i])
+            entry = (per_sample_losses[i], predictions[i], labels[i])
+            if lang_texts:
+                entry += (lang_texts[i],)
+            if gt_texts:
+                entry += (gt_texts[i],)
+            self.all_predictions[batch.run_id[i]] = entry
 
         return
 
     def on_predict_epoch_end(self) -> None:
-
-        # sort by loss and save as pkl and json
-        # sorted_losses = sorted(self.all_losses.items(), key=lambda x: x[1])
-        # with open("sorted_losses.json", "w") as f:
-        #     json.dump(sorted_losses, f)
+        import json
         try:
             with open("sorted_losses.pkl", "wb") as f:
                 pkl.dump(self.all_losses, f)
             with open("all_predictions.pkl", "wb") as f:
                 pkl.dump(self.all_predictions, f)
+
+            # Save language predictions for eval
+            lang_preds = []
+            for run_id, pred_data in self.all_predictions.items():
+                if len(pred_data) >= 5:  # has lang_text + gt_text
+                    wp_loss, wp_pred, wp_label, lang_text, gt_text = pred_data
+                    lang_preds.append([lang_text, gt_text])
+            if lang_preds:
+                with open("language_preds.json", "w") as f:
+                    json.dump(lang_preds, f, indent=2)
         except:
             breakpoint()
 
