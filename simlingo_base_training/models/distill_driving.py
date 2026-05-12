@@ -82,6 +82,7 @@ class DistillDrivingModel(pl.LightningModule):
         speed_as_input: bool = True,
         new_layer_norm_minmax: bool = False,
         route_as: str = "target_point",
+        enable_language: bool = False,
         # ---- teacher ----
         teacher_ckpt: str = "",
         # ---- distillation loss weights ----
@@ -94,6 +95,7 @@ class DistillDrivingModel(pl.LightningModule):
     ):
         super().__init__()
         self.save_hyperparameters(ignore=["vision_model", "language_model"])
+        self.enable_language = enable_language
 
         # ------------------------------------------------------------------ #
         # Student model
@@ -111,6 +113,7 @@ class DistillDrivingModel(pl.LightningModule):
             speed_as_input=speed_as_input,
             new_layer_norm_minmax=new_layer_norm_minmax,
             route_as=route_as,
+            enable_language=enable_language,
         )
 
         # ------------------------------------------------------------------ #
@@ -136,7 +139,7 @@ class DistillDrivingModel(pl.LightningModule):
         except Exception:
             t_vis_dim = t_llm
 
-        s_vis_dim = self.student.vision_model.token_size  # after student language_projection
+        s_vis_dim = self.student.language_model.hidden_size  # dim after language_projection
 
         # Initialised eagerly so configure_optimizers can register them in the optimizer.
         self.vis_proj: nn.Module = (
@@ -249,6 +252,40 @@ class DistillDrivingModel(pl.LightningModule):
     # Build student DrivingInput / DrivingLabel from teacher batch
     # ------------------------------------------------------------------ #
 
+    def _tokenize_commentary(self, teacher_batch):
+        """Tokenize teacher's answer text for student language CE loss.
+
+        CoT mode: "{commentary} Waypoints:" → strip "Waypoints:" → commentary
+        VQA mode: "A: {qa_answer}" → strip "A: " → qa_answer
+        Driving mode: "Waypoints:" → strip → empty → returns None
+        """
+        if not self.enable_language:
+            return None, None
+        try:
+            strings = teacher_batch.driving_label.answer.language_string
+        except AttributeError:
+            return None, None
+        if not strings or all(not s for s in strings):
+            return None, None
+        cleaned = []
+        for s in strings:
+            s = s.replace("Waypoints:", "")   # CoT suffix
+            s = s.replace("A: ", "")          # VQA prefix
+            s = s.strip()
+            cleaned.append(s)
+        if not any(cleaned):
+            return None, None
+        tok = self.student.language_model.tokenizer
+        out = tok(
+            cleaned,
+            return_tensors="pt",
+            padding=True,
+            truncation=True,
+            max_length=200,
+            add_special_tokens=True,
+        )
+        return out['input_ids'].to(self.device), out['attention_mask'].to(self.device)
+
     def _make_student_input(
         self, teacher_batch: TeacherDrivingExample
     ) -> Tuple[StudentDrivingInput, StudentDrivingLabel]:
@@ -326,11 +363,15 @@ class DistillDrivingModel(pl.LightningModule):
         wps_1d = torch.cat([torch.zeros(B, 1, 1, device=wps.device), dists.cumsum(1)], dim=1)
         wps_1d = torch.cat([wps_1d, torch.zeros_like(wps_1d)], dim=-1)  # [B, F_s, 2]
 
+        lang_tokens, lang_mask = self._tokenize_commentary(teacher_batch)
+
         student_label = StudentDrivingLabel(
             time_delta_sec = time_delta,
             waypoints      = wps_student,
             waypoints_1d   = wps_1d,
             route_adjusted = route[:, :20],          # [B, 20, 2]
+            language_tokens = lang_tokens,
+            language_attn_mask = lang_mask,
         )
 
         student_example = StudentDrivingExample(
@@ -523,13 +564,49 @@ class DistillDrivingModel(pl.LightningModule):
                 )
 
         # ---------------------------------------------------------------- #
-        # 4. WEIGHTED TOTAL
+        # 4. LANGUAGE CE LOSS (student only, no teacher distillation)
+        # ---------------------------------------------------------------- #
+        lang_loss = torch.tensor(0.0, device=device, dtype=_dtype)
+        student_label = student_example.driving_label
+        if self.enable_language and student_label.language_tokens is not None:
+            full_fixed, _ = self.student.get_fixed_input_embeds(
+                student_example.driving_input, vision_embeds=s_vis
+            )
+            vision_det = full_fixed.detach()
+            adaptor_det = s_adaptor_embeds.detach()
+
+            lang_tokens = student_label.language_tokens.long()
+            lang_embeds = self.student.language_model.model.embed_tokens(lang_tokens)
+
+            input_lang = torch.cat([vision_det, adaptor_det, lang_embeds], dim=1)
+            input_lang = input_lang.to(dtype=self.student.language_model.model.dtype)
+            out_lang = self.student.language_model.forward(input_lang)
+
+            L = lang_embeds.size(1)
+            lang_logits = self.student.language_model.lm_head(out_lang[:, -L:])
+            lang_logits = lang_logits[:, :-1]
+            targets = lang_tokens[:, 1:]
+            mask = student_label.language_attn_mask[:, 1:] \
+                if student_label.language_attn_mask is not None \
+                else torch.ones_like(targets, dtype=torch.bool, device=targets.device)
+
+            ce = F.cross_entropy(
+                lang_logits.reshape(-1, lang_logits.size(-1)),
+                targets.reshape(-1), ignore_index=-1, reduction="none"
+            ).view(targets.shape)
+            ce_masked = (ce * mask.float()).sum(-1)
+            n_valid = mask.float().sum(-1).clamp_min(1)
+            lang_loss = (ce_masked / n_valid).mean()
+
+        # ---------------------------------------------------------------- #
+        # 5. WEIGHTED TOTAL
         # ---------------------------------------------------------------- #
         total_loss = (
             self.distill_gt_w       * gt_summary.loss
             + self.distill_vision_w   * vis_loss
             + self.distill_query_w    * query_loss
             + self.distill_waypoint_w * waypoint_loss
+            + lang_loss
         )
 
         # Build combined loss dict for logging
@@ -587,7 +664,7 @@ class DistillDrivingModel(pl.LightningModule):
         # Build param groups for the student (not for teacher)
         param_groups = [
             ParamGroup(
-                r"^student\.(language_model|language_projection|adaptors|speed_encoder|route_encoder)\..*",
+                r"^student\.(language_model|language_projection|adaptors|speed_encoder|route_encoder|wp_to_embed)\..*",
                 self.lr, self.weight_decay,
             ),
             ParamGroup(r"^student\.vision_model\..*", self.vision_lr, self.weight_decay),

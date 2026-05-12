@@ -189,6 +189,23 @@ class DataModule(LightningDataModule):
         else:
             images_pixel = torch.tensor(np.asarray([data[i]["rgb"] for i in range(len(data))])).half()
 
+        # ---- Language tokenization ----
+        language_tokens = None
+        language_attn_mask = None
+        if getattr(self, 'use_commentary', False):
+            commentaries = [d.get('commentary') for d in data]
+            if any(c is not None for c in commentaries):
+                tokenized = self.llm_tokenizer(
+                    [c if c is not None else "" for c in commentaries],
+                    return_tensors="pt",
+                    padding=True,
+                    truncation=True,
+                    max_length=200,
+                    add_special_tokens=True,
+                )
+                language_tokens = tokenized['input_ids']
+                language_attn_mask = tokenized['attention_mask']
+
         return DrivingExample(
             driving_input=DrivingInput(
                 camera_images=images_pixel,  # [B, T, N, C, H, W] uint8 [0, 255]
@@ -204,6 +221,8 @@ class DataModule(LightningDataModule):
                 waypoints=torch.tensor(np.asarray([data[i]["waypoints"] for i in range(len(data))])).float(), # [B, F, 2] 11 future waypoints 0.2s apart
                 waypoints_1d=torch.tensor(np.asarray([data[i]["waypoints_1d"] for i in range(len(data))])).float(), # [B, F, 2] 11 future waypoints 0.2s apart
                 route_adjusted=torch.tensor(np.asarray([data[i]["route_adjusted"] for i in range(len(data))])).float(), # [B, 3, RH, RW] uint8 [0, 255]
+                language_tokens=language_tokens,
+                language_attn_mask=language_attn_mask,
             ),
             run_id=encode_uint8([data[i]["measurement_path"] for i in range(len(data))], 1000),  # [B] str
             timestamp=torch.zeros(B, dtype=torch.int64),  # [B] float32

@@ -96,10 +96,22 @@ class Data_Driving(BaseDataset):  # pylint: disable=locally-disabled, invalid-na
             commentary_exists = False
             commentary = ''
             if self.use_commentary:
-                commentary_file_path = measurement_file_current.replace('measurements', 'commentary').replace('data/', 'commentary/') # TODO: move to config
+                commentary_root = getattr(self, 'commentary_root', '')
+                if commentary_root:
+                    _marker = 'data/simlingo/'
+                    idx = measurement_file_current.find(_marker)
+                    if idx != -1:
+                        rel = measurement_file_current[idx + len(_marker):]  # {rel}/measurements/0004.json.gz
+                        rel = rel.replace('measurements', 'commentary')
+                        commentary_file_path = f"{commentary_root}/commentary/simlingo/{rel}"
+                    else:
+                        commentary_file_path = measurement_file_current.replace('measurements', 'commentary')
+                else:
+                    commentary_file_path = measurement_file_current.replace('measurements', 'commentary').replace('data/', 'commentary/')
                 # do not use evaluation routes!!!
                 if 'validation_' in commentary_file_path:
                     commentary_exists = False
+                    commentary_file = None
                 else:
                     try:
                         with gzip.open(commentary_file_path, 'rt') as f:
@@ -130,7 +142,18 @@ class Data_Driving(BaseDataset):  # pylint: disable=locally-disabled, invalid-na
 
             qa_exists = False
             if self.use_qa:
-                qa_path = measurement_file_current.replace('measurements', 'vqa').replace('data/', 'drivelm/')
+                vqa_root = getattr(self, 'vqa_root', '')
+                if vqa_root:
+                    _marker = 'data/simlingo/'
+                    idx = measurement_file_current.find(_marker)
+                    if idx != -1:
+                        rel = measurement_file_current[idx + len(_marker):]
+                        rel = rel.replace('measurements', 'vqa')
+                        qa_path = f"{vqa_root}/drivelm/simlingo/{rel}"
+                    else:
+                        qa_path = measurement_file_current.replace('measurements', 'vqa')
+                else:
+                    qa_path = measurement_file_current.replace('measurements', 'vqa').replace('data/', 'drivelm/')
                 if 'validation_' in qa_path:
                     qa_exists = False
                 else:
@@ -246,38 +269,34 @@ class Data_Driving(BaseDataset):  # pylint: disable=locally-disabled, invalid-na
             target_options, placeholder_values = self.get_navigational_conditioning(data, current_measurement, target_point, next_target_point)
 
             answer = ''
-            prompt_random = random.random()
 
-            if self.use_commentary and commentary_exists and prompt_random < self.prompt_probabilities['commentary']:
-                if random.random() < 0.2: # 20% of the time we give commentary as prompt
-                    if random.random() < 0.5:
-                        prompt = f"Current speed: {speed_rounded} m/s. {random.choice(target_options)} {commentary} Predict the waypoints."
-                    else:
-                        prompt = f"Current speed: {speed_rounded} m/s. Command: {commentary} Predict the waypoints."
-                    answer = f"Waypoints:"
+            # CoT / VQA 混合模式：文件存在时走对应语言模式，两者都有时各 50%
+            cot_possible = self.use_commentary and commentary_exists
+            vqa_possible = self.use_qa and qa_exists
+
+            if cot_possible and vqa_possible:
+                if random.random() < 0.5:
+                    cot_possible = False  # 走 VQA
                 else:
-                    # 80% of the time we want to predict commentary
-                    prompt = f"Current speed: {speed_rounded} m/s. {random.choice(target_options)} What should the ego do next?"
-                    answer = f"{commentary} Waypoints:"
+                    vqa_possible = False  # 走 CoT
+
+            if cot_possible:
+                # CoT: 模型学习解释驾驶行为
+                prompt = f"Current speed: {speed_rounded} m/s. {random.choice(target_options)} What should the ego do next?"
+                answer = f"{commentary} Waypoints:"
                 self.num_sampled_per_type['commentary'] += 1
 
-            elif self.use_qa and qa_exists and prompt_random < (self.prompt_probabilities['qa'] + self.prompt_probabilities['commentary']):
+            elif vqa_possible:
+                # VQA: 模型学习回答场景问题
                 prompt = f"Current speed: {speed_rounded} m/s. {random.choice(target_options)} Q: {qa_question}"
                 answer = f"A: {qa_answer}"
                 self.num_sampled_per_type['qa'] += 1
 
             else:
+                # 纯 driving: 无语言训练信号
                 prompt = f"Current speed: {speed_rounded} m/s. {random.choice(target_options)} Predict the waypoints."
                 answer = f"Waypoints:"
                 self.num_sampled_per_type['driving'] += 1
-
-            # recalculate the probabilties after warmup (when more than 1000 samples have been sampled)
-            # we do this in case we dont have qa or commentary for every sample otherwise it would lead to undersampling one of those
-            if sum(self.num_sampled_per_type.values()) > 10000 and sum(self.num_sampled_per_type.values()) % 10000 == 0:
-                self.prompt_probabilities = {key: 1/value for key, value in self.num_sampled_per_type.items()}
-                self.prompt_probabilities = {key: value/sum(self.prompt_probabilities.values()) for key, value in self.prompt_probabilities.items()}
-                print(f"Prompt probabilities: {self.prompt_probabilities}")
-                print(f"Number of samples per type: {self.num_sampled_per_type}")
 
             answer = answer.replace('..', '.')
             prompt = prompt.replace('..', '.')

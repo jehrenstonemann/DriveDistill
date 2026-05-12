@@ -60,6 +60,8 @@ class DrivingModelConfig:
     predict_route_as_wps: bool = False
     speed_as_input: bool = True
     new_layer_norm_minmax: bool = False
+    enable_language: bool = False
+    route_as: str = 'target_point'
 
     _target_: str = "simlingo_base_training.models.driving.DrivingModel"
 
@@ -95,6 +97,7 @@ class DrivingDataModuleConfig:
     cut_bottom_quarter: bool = False
 
     use_global_img: bool = False
+    use_commentary: bool = False
 
     skip_first_n_frames: int = 10
     pred_len: int = 11 # including the current time step
@@ -132,6 +135,7 @@ class TrainConfig:
     submit: bool = True  # whether to checkpoint and submit the model during training
     fp16_loss_scale: float = 32.0 # 0.0 means dynamic loss scaling, only used with deepspeed
 
+    output_root: str = "${hydra:runtime.cwd}"   # 默认 repo 根目录
     enable_wandb: bool = True
     wandb_project: Optional[str] = "simlingo_base"
     if debug:

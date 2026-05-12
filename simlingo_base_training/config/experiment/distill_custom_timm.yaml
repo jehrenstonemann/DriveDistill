@@ -19,7 +19,7 @@ defaults:
 # simlingo_training DataModule (inline — teacher needs prompt + InternVL2 images)
 data_module:
   _target_: simlingo_training.dataloader.datamodule.DataModule
-  batch_size: 6
+  batch_size: 10
   num_workers: 5
   use_global_img: False
   train_partitions: 
@@ -46,14 +46,16 @@ data_module:
   qa_dataset: null
   insteval_dataset: null
   base_dataset:
-    # data_path: /tmp/p
-    data_path: my_dataset1
+    data_path: /tmp/p
+    # data_path: my_dataset1
     bucket_path: my_dataset1
     pred_len: 11
     hist_len: 1
     cut_bottom_quarter: True
-    use_commentary: False
-    use_qa: False
+    use_commentary: True
+    use_qa: True
+    commentary_root: "/tmp/vqa"
+    vqa_root: "/tmp/vqa"
     qa_augmentation: False
     commentary_augmentation: False
     img_augmentation: True
@@ -85,25 +87,26 @@ model:
   # ---- student language model ----
   language_model:
     _target_: simlingo_base_training.models.language_model.llama.Llama
-    variant: tiny
+    variant: x-small
     lora: False
 
   # ---- student training hyper-params ----
-  lr: 3e-5
+  lr: 2e-4
   vision_lr: 3e-5
   predict_route_as_wps: True
   speed_wps_mode: "2d"
   route_as: target_point
+  enable_language: True
 
   # ---- distillation weights ----
   distill_gt_w: 1.0
   distill_vision_w: 0.5
   distill_query_w: 0.5
-  distill_waypoint_w: 1.0
+  distill_waypoint_w: 0.3
 
 max_epochs: 30
 seed: 42
-gpus: 1
+gpus: 2
 val_every_n_epochs: 2
 name: distill_custom_timm
 enable_wandb: true
@@ -111,4 +114,4 @@ wandb_project: simlingo_base
 
 hydra:
   run:
-    dir: outputs/${wandb_name}_${name}
+    dir: ${output_root}/outputs/${wandb_name}_${name}

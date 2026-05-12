@@ -50,6 +50,8 @@ class DatasetBaseConfig:
 
     use_commentary: bool = False
     use_qa: bool = False
+    commentary_root: str = ""   # 独立 commentary 目录根路径
+    vqa_root: str = ""          # 独立 VQA 目录根路径
     qa_augmentation: bool = True
     commentary_augmentation: bool = True
     use_old_towns: bool = False

@@ -17,8 +17,8 @@ conda activate /u/zhua/simlingo/venv/
 
 nproc
 nvidia-smi
-# bash copy_dataset.sh
-
+bash copy_dataset.sh
+bash copy_vqa.sh
 
 
 export REPO_ROOT="/u/zhua/simlingo"
@@ -43,12 +43,13 @@ export WANDB__SERVICE_WAIT=300
 export WANDB_MODE=offline
 cd ${WORK_DIR}
 
-python  ${WORK_DIR}/simlingo_base_training/train_distill.py \
-     experiment=distill_custom_timm
+# python  ${WORK_DIR}/simlingo_base_training/train_distill.py \
+#      experiment=distill_custom_timm
 
 
-# torchrun --standalone --nproc_per_node=2 ${WORK_DIR}/simlingo_base_training/train_distill.py \
-#     experiment=distill_custom_timm
+torchrun --standalone --nproc_per_node=2 ${WORK_DIR}/simlingo_base_training/train_distill.py \
+    experiment=distill_custom_timm \
+    output_root=/work/hdd/bgpb/zhua/
 
 
 

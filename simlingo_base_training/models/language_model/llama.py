@@ -51,7 +51,6 @@ class Llama(nn.Module):
         # Initializing a model from the llama-7b style configuration
         self.model = LlamaModel(configuration)
         self.tokenizer = AutoTokenizer.from_pretrained("NousResearch/Llama-2-7b-hf")
-        self.model.embed_tokens = None 
         # self.model.base_model.embed_tokens = None
         if self.tokenizer.pad_token is None:
             self.tokenizer.pad_token = self.tokenizer.eos_token
@@ -73,6 +72,8 @@ class Llama(nn.Module):
         self.vocab_size = self.model.config.vocab_size
         self.hidden_size = self.model.config.hidden_size
         self.max_position_embeddings = self.model.config.max_position_embeddings
+
+        self.lm_head = nn.Linear(self.hidden_size, self.vocab_size, bias=False)
 
 
     def forward(self,
@@ -140,12 +141,12 @@ class Llama(nn.Module):
     ) -> Tuple[Tensor, int]:
 
         if input_embed_matrix is None:
-            if self.embed_tokens is None:
+            if self.model.embed_tokens is None:
                 raise ValueError(
                     "No input embeddings available because the model doesn't define a vocab. "
                     "Please provide input_embed_matrix. "
                 )
-            input_embed_matrix = self.embed_tokens.weight
+            input_embed_matrix = self.model.embed_tokens.weight
         if logit_matrix is None:
             if self.lm_head is None:
                 raise ValueError(

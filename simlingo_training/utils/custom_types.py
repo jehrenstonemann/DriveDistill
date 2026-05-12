@@ -55,9 +55,8 @@ class DrivingLabel(NamedTuple):
     path: Tensor 
     answer: LanguageLabel
     image_ff_org: Tensor
+    image_ff_cropped: Optional[Tensor] = None  # cropped rgb, same as DatasetOutput.image_ff
     eval_infos: Optional[Dict] = None
-    # Cropped front rgb (same as image_ff in DatasetOutput), before InternVL2 preprocess. [B, T, C, H, W]
-    image_ff_cropped: Optional[Tensor] = None
 
 class DrivingExample(NamedTuple):
     driving_input: DrivingInput

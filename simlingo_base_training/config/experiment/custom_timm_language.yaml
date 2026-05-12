@@ -1,0 +1,47 @@
+# @package _global_
+defaults:
+  - /data_module: carla_no_buckets
+  - /model/vision_model: custom_timm
+
+model:
+  lr: 3e-5
+  vision_lr: 3e-5
+  predict_route_as_wps: True
+  speed_wps_mode: '2d'
+  enable_language: True
+  language_model:
+    variant: tiny
+    lora: False
+    _target_: simlingo_base_training.models.language_model.llama.Llama
+  vision_model:
+    variant: "vit_base_patch16_224"  # timm model name
+    embed_dim: 512
+    freeze: False
+    target_h: 12
+    target_w: 24
+
+data_module:
+  encoder: custom_timm
+  data_path: my_dataset
+  bucket_path: my_dataset
+  batch_size: 28
+  num_workers: 10
+  route_as: target_point
+  hist_len: 1
+  cut_bottom_quarter: False
+  use_global_img: False
+  use_commentary: True
+
+  img_shift_augmentation: True
+  img_shift_augmentation_prob: 0.5
+  image_enhancing: True
+
+max_epochs: 30
+seed: 42
+gpus: 2
+val_every_n_epochs: 2
+name: simlingo_base_custom_timm_language
+
+hydra:
+  run:
+    dir: ${output_root}/outputs/${wandb_name}_${name}

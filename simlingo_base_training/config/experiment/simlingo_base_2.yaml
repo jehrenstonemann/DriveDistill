@@ -37,4 +37,4 @@ name: simlingo_base_seed_9876
 
 hydra:
   run:
-    dir: outputs/${wandb_name}_${name}
+    dir: ${output_root}/outputs/${wandb_name}_${name}

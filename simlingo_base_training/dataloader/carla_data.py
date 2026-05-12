@@ -7,6 +7,8 @@ partially taken from https://github.com/autonomousvision/carla_garage/blob/main/
 import numpy as np
 import random
 import cv2
+import gzip
+import ujson
 
 from simlingo_base_training.dataloader.dataset_base import BaseDataset
 
@@ -79,6 +81,19 @@ class CARLA_Data(BaseDataset):  # pylint: disable=locally-disabled, invalid-name
         ######## load current and past images ########
         ######################################################
         data = self.load_images(data, images, augment_sample=augment_sample)
+
+        ######################################################
+        ################## load commentary ####################
+        ######################################################
+        data['commentary'] = None
+        if getattr(self, 'use_commentary', False):
+            commentary_path = measurement_file_current.replace('measurements', 'commentary')
+            try:
+                with gzip.open(commentary_path, 'rt') as f:
+                    commentary_data = ujson.load(f)
+                data['commentary'] = commentary_data['commentary']
+            except (FileNotFoundError, ujson.JSONDecodeError, KeyError):
+                pass
 
         if self.route_as == 'coords':
             map_route = route[:20]

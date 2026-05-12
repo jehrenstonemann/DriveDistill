@@ -4,6 +4,7 @@ from typing import Optional, Tuple
 
 import pytorch_lightning as pl
 import torch
+import torch.nn.functional as F
 from deepspeed.ops.adam import FusedAdam
 from torch import Tensor, nn
 from torchvision.models import ResNet18_Weights, resnet18
@@ -115,6 +116,12 @@ class DrivingModel(pl.LightningModule):
         if self.vision_model.token_size != self.language_model.hidden_size:
             self.language_projection = nn.Linear(self.vision_model.token_size, self.language_model.hidden_size, bias=False)
 
+        if self.enable_language:
+            self.wp_to_embed = WaypointInputAdaptor(
+                token_size=self.language_model.hidden_size,
+                hidden_size=256,
+                norm_layer=NormZeroOne(min_max=(-32.0, 32.0)),
+            )
 
         self.tok = self.language_model.tokenizer
         self.bos_token_id = self.tok.bos_token_id
@@ -125,23 +132,42 @@ class DrivingModel(pl.LightningModule):
         driving_input: DrivingInput,
         prompt_ids: Optional[Tensor] = None):
         """
-        Samples a trajectory from the model.
+        Samples a trajectory from the model, optionally followed by language generation.
         """
-        self.speed_wps, self.route, self.target_speed = None, None, None
+        self.speed_wps, self.route, self.language = None, None, None
 
-        BS = driving_input.camera_images.size(0)
-        input_embeds, _ = self.get_fixed_input_embeds(driving_input)
-
-        # single forward pass same as during training so we can use the same function
+        vision_embeds, _ = self.get_fixed_input_embeds(driving_input)
         inputs = self.adaptors(driving_input)
-        features = self.forward_model(driving_input, inputs["inputs"])
-        predictions = self.adaptors.driving.get_predictions(features)
+        adaptor_embeds = inputs["inputs"]
+
+        # ---- Forward 1: decode waypoints ----
+        input_embeds_1 = torch.cat([vision_embeds, adaptor_embeds], dim=1)
+        input_embeds_1 = input_embeds_1.to(dtype=self.language_model.model.dtype)
+        outputs_1 = self.language_model.forward(input_embeds_1)
+        _, adaptor_outputs = outputs_1.split(
+            [vision_embeds.size(1), adaptor_embeds.size(1)], dim=1
+        )
+        predictions = self.adaptors.driving.get_predictions(adaptor_outputs)
 
         for k, v in predictions.items():
             if v is not None:
                 setattr(self, k, v)
 
-        return self.speed_wps, self.route
+        # ---- Forward 2: generate language ----
+        if self.enable_language:
+            input_embeds_2 = torch.cat([vision_embeds, adaptor_embeds], dim=1)
+            input_embeds_2 = input_embeds_2.to(dtype=self.language_model.model.dtype)
+
+            sampled_tokens, _ = self.language_model.greedy_sample(
+                input_embeds_2,
+                eos_token_id=self.eos_token_id,
+                max_new_tokens=100,
+            )
+            self.language = self.language_model.tokenizer.batch_decode(
+                sampled_tokens, skip_special_tokens=True
+            )
+
+        return self.speed_wps, self.route, self.language
 
 
     def forward_model(self, 
@@ -196,24 +222,59 @@ class DrivingModel(pl.LightningModule):
         return input_embeds, attention_mask
 
     def forward_loss(self, example: DrivingExample, per_sample=False) -> TrainingOutput:
-        """
-        Forward pass of the model for a driving input, followed by
-        computing the next token cross-entropy loss.
+        driving_input = example.driving_input
+        driving_label = example.driving_label
 
-        Args:
-            driving_input: input to the vision encoder.
-            text_ids: Text ids tensor of shape [B, T]. These are input to the model and used in the loss.
-            text_mask: Text mask tensor of shape [B, T].
-        """
-
+        vision_embeds, _ = self.get_fixed_input_embeds(driving_input)
         adaptor_dict = self.adaptors(example)
         adaptor_embeds = adaptor_dict["inputs"]
 
-        adaptor_outputs = self.forward_model(example.driving_input, adaptor_embeds, driving_labels=example.driving_label)
+        valid_wp_size = adaptor_embeds.size(1)
+
+        # ---- Forward 1: driving loss ----
+        input_embeds_1 = torch.cat([vision_embeds, adaptor_embeds], dim=1)
+        input_embeds_1 = input_embeds_1.to(dtype=self.language_model.model.dtype)
+        outputs_1 = self.language_model.forward(input_embeds_1)
+        _, adaptor_outputs = outputs_1.split(
+            [outputs_1.size(1) - valid_wp_size, valid_wp_size], dim=1
+        )
         loss_dict = self.adaptors.compute_loss(adaptor_outputs, adaptor_dict, example)
 
-        loss_dict_only_losses = {k:v for k, v in loss_dict.items() if k.endswith("loss")}
-        pred_labels = {k:v for k, v in loss_dict.items() if not k.endswith("loss")}
+        # ---- Forward 2: language CE loss ----
+        if self.enable_language and driving_label.language_tokens is not None:
+            vision_det = vision_embeds.detach()
+            adaptor_det = adaptor_embeds.detach()
+
+            lang_tokens = driving_label.language_tokens.long()
+            lang_embeds = self.language_model.model.embed_tokens(lang_tokens)
+
+            input_embeds_2 = torch.cat([vision_det, adaptor_det, lang_embeds], dim=1)
+            input_embeds_2 = input_embeds_2.to(dtype=self.language_model.model.dtype)
+            outputs_2 = self.language_model.forward(input_embeds_2)
+
+            lang_len = lang_embeds.size(1)
+            lang_features = outputs_2[:, -lang_len:]
+            lang_logits = self.language_model.lm_head(lang_features)
+
+            lang_logits = lang_logits[:, :-1]          # shift by 1
+            targets = lang_tokens[:, 1:]               # shift by 1
+            mask = driving_label.language_attn_mask[:, 1:] if driving_label.language_attn_mask is not None \
+                   else torch.ones_like(targets, dtype=torch.bool)
+
+            ce = F.cross_entropy(
+                lang_logits.reshape(-1, lang_logits.size(-1)),
+                targets.reshape(-1),
+                ignore_index=-1, reduction="none"
+            ).view(targets.shape)
+
+            ce_masked = (ce * mask.float()).sum(-1)           # [B]
+            n_valid = mask.float().sum(-1).clamp_min(1)       # [B]
+            lang_loss_per_sample = ce_masked / n_valid        # [B]
+
+            loss_dict["language_loss"] = (lang_loss_per_sample, torch.ones_like(lang_loss_per_sample, dtype=torch.long))
+
+        loss_dict_only_losses = {k: v for k, v in loss_dict.items() if k.endswith("loss")}
+        pred_labels = {k: v for k, v in loss_dict.items() if not k.endswith("loss")}
         if per_sample:
             return loss_dict_only_losses, pred_labels
 
@@ -278,7 +339,7 @@ class DrivingModel(pl.LightningModule):
     def configure_optimizers(self):
 
         param_groups = [
-            ParamGroup(r"^(model|language_model|language_projection|adaptors|speed_encoder|route_encoder)\..*", self.lr, self.weight_decay),
+            ParamGroup(r"^(model|language_model|language_projection|adaptors|speed_encoder|route_encoder|wp_to_embed)\..*", self.lr, self.weight_decay),
             ParamGroup(r"^vision_model\..*", self.vision_lr, self.weight_decay),
         ]
         optimizer_class = (
