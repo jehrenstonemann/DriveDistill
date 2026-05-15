@@ -255,24 +255,43 @@ class DistillDrivingModel(pl.LightningModule):
     def _tokenize_commentary(self, teacher_batch):
         """Tokenize teacher's answer text for student language CE loss.
 
-        CoT mode: "{commentary} Waypoints:" → strip "Waypoints:" → commentary
-        VQA mode: "A: {qa_answer}" → strip "A: " → qa_answer
-        Driving mode: "Waypoints:" → strip → empty → returns None
+        CoT mode: "{commentary} Waypoints:" → commentary (strip suffix)
+        VQA mode: "Q: {q} A: {a}" → Q+A together (use prompt for Q, answer for A)
+        Driving mode: "Waypoints:" → empty → returns None
         """
         if not self.enable_language:
             return None, None
         try:
-            strings = teacher_batch.driving_label.answer.language_string
+            ans_strings = teacher_batch.driving_label.answer.language_string
         except AttributeError:
             return None, None
-        if not strings or all(not s for s in strings):
+        if not ans_strings or all(not s for s in ans_strings):
             return None, None
+
+        # Try to get prompt strings for VQA context
+        try:
+            pr_strings = teacher_batch.driving_input.prompt.language_string
+        except AttributeError:
+            pr_strings = [""] * len(ans_strings)
+
         cleaned = []
-        for s in strings:
-            s = s.replace("Waypoints:", "")   # CoT suffix
-            s = s.replace("A: ", "")          # VQA prefix
-            s = s.strip()
-            cleaned.append(s)
+        for i, s in enumerate(ans_strings):
+            if s.strip() == "Waypoints:":
+                cleaned.append("")  # driving only, placeholder
+            elif s.startswith("A: "):
+                # VQA: extract Q from prompt, combine Q+A
+                a_text = s[3:].strip()
+                q_text = ""
+                if i < len(pr_strings) and pr_strings[i]:
+                    p = pr_strings[i]
+                    q_marker = " Q: "
+                    if q_marker in p:
+                        q_text = p.split(q_marker, 1)[1].strip() + " "
+                cleaned.append(f"Q: {q_text}A: {a_text}")
+            else:
+                # CoT: strip " Waypoints:" suffix
+                s = s.replace("Waypoints:", "").strip()
+                cleaned.append(s if s else "")
         if not any(cleaned):
             return None, None
         tok = self.student.language_model.tokenizer
@@ -579,7 +598,7 @@ class DistillDrivingModel(pl.LightningModule):
             lang_embeds = self.student.language_model.model.embed_tokens(lang_tokens)
 
             input_lang = torch.cat([vision_det, adaptor_det, lang_embeds], dim=1)
-            input_lang = input_lang.to(dtype=self.student.language_model.model.dtype)
+            input_lang = input_lang.to(dtype=self.student.language_model.dtype)
             out_lang = self.student.language_model.forward(input_lang)
 
             L = lang_embeds.size(1)
@@ -597,6 +616,16 @@ class DistillDrivingModel(pl.LightningModule):
             ce_masked = (ce * mask.float()).sum(-1)
             n_valid = mask.float().sum(-1).clamp_min(1)
             lang_loss = (ce_masked / n_valid).mean()
+
+            _step = DistillDrivingModel._timing_step
+            if _step % 20 == 0 or _step <= 5:
+                tok = self.student.language_model.tokenizer
+                raw_answers = teacher_batch.driving_label.answer.language_string
+                for b_i in range(min(len(raw_answers), 2)):
+                    gt_decoded = tok.decode(student_label.language_tokens[b_i], skip_special_tokens=False)
+                    print(f"[step={_step}][lang b={b_i}] raw: {raw_answers[b_i][:150]}")
+                    print(f"[step={_step}][lang b={b_i}] tok: {gt_decoded[:150]}")
+                print(f"[step={_step}] lang_loss: {lang_loss.item():.4f}")
 
         # ---------------------------------------------------------------- #
         # 5. WEIGHTED TOTAL
@@ -616,6 +645,7 @@ class DistillDrivingModel(pl.LightningModule):
             "distill_vision_loss":   (vis_loss.unsqueeze(0),    ones(vis_loss)),
             "distill_query_loss":    (query_loss.unsqueeze(0),  ones(query_loss)),
             "distill_waypoint_loss": (waypoint_loss.unsqueeze(0), ones(waypoint_loss)),
+            "distill_lang_loss":     (lang_loss.unsqueeze(0), ones(lang_loss)),
         }
         base_summary = summarise_losses(combined)
         return TrainingOutput(
@@ -628,6 +658,7 @@ class DistillDrivingModel(pl.LightningModule):
                 "distill_vision":   vis_loss.detach(),
                 "distill_query":    query_loss.detach(),
                 "distill_waypoint": waypoint_loss.detach(),
+                "distill_lang":     lang_loss.detach(),
             },
         )
 

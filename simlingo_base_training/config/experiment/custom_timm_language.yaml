@@ -10,7 +10,7 @@ model:
   speed_wps_mode: '2d'
   enable_language: True
   language_model:
-    variant: tiny
+    variant: smollm
     lora: False
     _target_: simlingo_base_training.models.language_model.llama.Llama
   vision_model:

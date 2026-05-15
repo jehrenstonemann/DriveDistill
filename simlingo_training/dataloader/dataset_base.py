@@ -197,7 +197,11 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
         # route_dirs = glob.glob(f"{repo_path}/" + self.data_path + '/data/simlingo/*/*/*/Town*')
         # print(f'Found {len(route_dirs)} routes in {repo_path + self.data_path}')
         
-        data_paths = [self.data_path] if isinstance(self.data_path, str) else list(self.data_path)
+        # eval 模式下可用 eval_data_path 单独指定图像/measurements 目录
+        if evaluation and getattr(self, 'eval_data_path', ''):
+            data_paths = [self.eval_data_path] if isinstance(self.eval_data_path, str) else list(self.eval_data_path)
+        else:
+            data_paths = [self.data_path] if isinstance(self.data_path, str) else list(self.data_path)
         route_dirs = []
         for dp in data_paths:
             base_dp = dp if os.path.isabs(dp) else os.path.join(repo_path, dp)

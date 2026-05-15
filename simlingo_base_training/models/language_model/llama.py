@@ -1,7 +1,7 @@
 import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
-from transformers import AutoTokenizer, LlamaConfig, LlamaModel
+from transformers import AutoTokenizer, AutoModelForCausalLM, LlamaConfig, LlamaModel
 from typing import Any, Dict, Optional, Tuple
 
 
@@ -44,37 +44,66 @@ class Llama(nn.Module):
     def __init__(self, variant: str, lora: bool = False):
         super().__init__()
 
-        config_overrides = CONFIGS[variant].copy()
-
-        configuration = LlamaConfig(**config_overrides)
-
-        # Initializing a model from the llama-7b style configuration
-        self.model = LlamaModel(configuration)
-        self.tokenizer = AutoTokenizer.from_pretrained("NousResearch/Llama-2-7b-hf")
-        # self.model.base_model.embed_tokens = None
-        if self.tokenizer.pad_token is None:
-            self.tokenizer.pad_token = self.tokenizer.eos_token
-
-        if lora:
-            from peft import get_peft_model
-            from peft import LoraConfig, TaskType
-
-            peft_config = LoraConfig(
-                inference_mode=False, 
-                r=16, 
-                lora_alpha=32, 
-                lora_dropout=0.1,
-                target_modules="all-linear"
+        if variant == "smollm":
+            # Pretrained SmolLM-360M — resolve relative to repo root
+            import os
+            smollm_dir = os.environ.get(
+                "SMOLLM_DIR",
+                os.path.join(os.path.dirname(__file__), "..", "..", "..", "smollm"),
             )
-            self.model = get_peft_model(self.model, peft_config)
-            self.model.print_trainable_parameters()
+            smollm_dir = os.path.abspath(smollm_dir)
+            hf_model = AutoModelForCausalLM.from_pretrained(
+                smollm_dir, torch_dtype=torch.bfloat16
+            )
+            self.model = hf_model.model  # inner LlamaModel
+            # SmolLM has tie_word_embeddings=True — lm_head.weight IS embed_tokens.weight.
+            # Create a separate lm_head copy so configure_params_groups can find it.
+            _dtype = next(hf_model.parameters()).dtype
+            self.lm_head = nn.Linear(
+                hf_model.config.hidden_size,
+                hf_model.config.vocab_size,
+                bias=False,
+                device=hf_model.device,
+                dtype=_dtype,
+            )
+            self.lm_head.weight.data.copy_(hf_model.lm_head.weight.data)
+            self.tokenizer = AutoTokenizer.from_pretrained(smollm_dir)
+            if self.tokenizer.pad_token is None:
+                self.tokenizer.pad_token = self.tokenizer.eos_token
+            self.vocab_size = hf_model.config.vocab_size
+            self.hidden_size = hf_model.config.hidden_size
+            self.max_position_embeddings = hf_model.config.max_position_embeddings
+            self._dtype = next(hf_model.parameters()).dtype
+        else:
+            config_overrides = CONFIGS[variant].copy()
+            configuration = LlamaConfig(**config_overrides)
+            self.model = LlamaModel(configuration)
+            self.tokenizer = AutoTokenizer.from_pretrained("NousResearch/Llama-2-7b-hf")
+            if self.tokenizer.pad_token is None:
+                self.tokenizer.pad_token = self.tokenizer.eos_token
 
-        self.vocab_size = self.model.config.vocab_size
-        self.hidden_size = self.model.config.hidden_size
-        self.max_position_embeddings = self.model.config.max_position_embeddings
+            if lora:
+                from peft import get_peft_model
+                from peft import LoraConfig, TaskType
+                peft_config = LoraConfig(
+                    inference_mode=False,
+                    r=16,
+                    lora_alpha=32,
+                    lora_dropout=0.1,
+                    target_modules="all-linear"
+                )
+                self.model = get_peft_model(self.model, peft_config)
+                self.model.print_trainable_parameters()
 
-        self.lm_head = nn.Linear(self.hidden_size, self.vocab_size, bias=False)
+            self.vocab_size = self.model.config.vocab_size
+            self.hidden_size = self.model.config.hidden_size
+            self.max_position_embeddings = self.model.config.max_position_embeddings
+            self.lm_head = nn.Linear(self.hidden_size, self.vocab_size, bias=False)
+            self._dtype = torch.float32
 
+    @property
+    def dtype(self):
+        return next(self.model.parameters()).dtype
 
     def forward(self,
         embeddings: Tensor,
@@ -87,7 +116,7 @@ class Llama(nn.Module):
             attention_mask=attention_mask,
             output_hidden_states=True,
             return_dict=return_dict
-        )#.last_hidden_state
+        )
         outputs = outputs.hidden_states[-1]
 
         return outputs
@@ -118,7 +147,6 @@ class Llama(nn.Module):
         if top_p is not None:
             sorted_logits, sorted_indices = torch.sort(logits, descending=True, dim=-1)
             cumulative_probs = torch.softmax(sorted_logits, dim=-1).cumsum(dim=-1)
-            # Shift the indices to the right to keep also the first token above the threshold
             mask = (cumulative_probs > top_p).roll(shifts=1, dims=-1)
             mask[..., 0] = False
             logits[mask.gather(-1, sorted_indices.argsort(-1))] = -float("inf")
@@ -154,19 +182,16 @@ class Llama(nn.Module):
                     "Please provide logit_matrix. "
                 )
             logit_matrix = self.lm_head.weight
-        # We generate tokens up to the eos token id if provided. If not provided, we generate until the end.
-        # If no eos token id is provided, use -1 instead, so we will never stop generating until 'new_token'.
+
         sampled_tokens = torch.empty((input_embeds.size(0), max_new_tokens), device=input_embeds.device, dtype=torch.long)
         if eos_token_id is not None:
             sampled_tokens.fill_(eos_token_id)
 
-        # we start with all sequences left to complete
         incomplete_seq_mask = torch.ones(input_embeds.size(0), dtype=torch.bool, device=input_embeds.device)
         for i in range(max_new_tokens):
             outputs = self.forward(embeddings=input_embeds)
             last_hidden_state = outputs[:, -1]
 
-            # sample the next token
             logits = F.linear(last_hidden_state, logit_matrix)
             next_token = self.sample_categorical(
                 logits, temperature=temperature, top_k=top_k, top_p=top_p, restrict_tokens=restrict_tokens
@@ -174,16 +199,12 @@ class Llama(nn.Module):
             x = F.embedding(next_token.unsqueeze(1), input_embed_matrix)
 
             input_embeds = torch.cat([input_embeds, x], dim=1)
-            attn_mask = None
 
-            # only update sequences where we haven't predicted the eos token before
             sampled_tokens[incomplete_seq_mask, i] = next_token[incomplete_seq_mask]
 
             if eos_token_id is not None:
-                # only update the mask of incomplete sequences and stop early if an eos token id is provided.
                 incomplete_seq_mask = sampled_tokens[:, i] != eos_token_id
                 if not incomplete_seq_mask.any():
-                    # finished all sequences, early exit
                     sampled_tokens = sampled_tokens[:, : i + 1]
                     break
 

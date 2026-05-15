@@ -4,10 +4,10 @@
 #SBATCH --partition=gpuA100x4 
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=32           
-#SBATCH --gpus-per-node=2
-#SBATCH --mem=64g                 
-#SBATCH --time=48:00:00                 
+#SBATCH --cpus-per-task=64           
+#SBATCH --gpus-per-node=4
+#SBATCH --mem=128g                 
+#SBATCH --time=24:00:00                 
 
 
 
@@ -47,7 +47,7 @@ cd ${WORK_DIR}
 #      experiment=distill_custom_timm
 
 
-torchrun --standalone --nproc_per_node=2 ${WORK_DIR}/simlingo_base_training/train_distill.py \
+torchrun --standalone --nproc_per_node=4 ${WORK_DIR}/simlingo_base_training/train_distill.py \
     experiment=distill_custom_timm \
     output_root=/work/hdd/bgpb/zhua/
 

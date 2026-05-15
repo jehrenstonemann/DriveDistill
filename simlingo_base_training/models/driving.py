@@ -142,7 +142,7 @@ class DrivingModel(pl.LightningModule):
 
         # ---- Forward 1: decode waypoints ----
         input_embeds_1 = torch.cat([vision_embeds, adaptor_embeds], dim=1)
-        input_embeds_1 = input_embeds_1.to(dtype=self.language_model.model.dtype)
+        input_embeds_1 = input_embeds_1.to(dtype=self.language_model.dtype)
         outputs_1 = self.language_model.forward(input_embeds_1)
         _, adaptor_outputs = outputs_1.split(
             [vision_embeds.size(1), adaptor_embeds.size(1)], dim=1
@@ -155,8 +155,11 @@ class DrivingModel(pl.LightningModule):
 
         # ---- Forward 2: generate language ----
         if self.enable_language:
-            input_embeds_2 = torch.cat([vision_embeds, adaptor_embeds], dim=1)
-            input_embeds_2 = input_embeds_2.to(dtype=self.language_model.model.dtype)
+            bos_embed = self.language_model.model.embed_tokens(
+                torch.tensor([[self.bos_token_id]], device=vision_embeds.device)
+            ).expand(vision_embeds.size(0), 1, -1)
+            input_embeds_2 = torch.cat([vision_embeds, adaptor_embeds, bos_embed], dim=1)
+            input_embeds_2 = input_embeds_2.to(dtype=self.language_model.dtype)
 
             sampled_tokens, _ = self.language_model.greedy_sample(
                 input_embeds_2,
@@ -186,7 +189,7 @@ class DrivingModel(pl.LightningModule):
         input_embeds = torch.cat((vision_embeds, adaptor_embeds), dim=1)
         # to dtype of language model
         input_embeds = input_embeds.to(
-            dtype=self.language_model.model.dtype
+            dtype=self.language_model.dtype
         )
 
         outputs = self.language_model.forward(
@@ -233,7 +236,7 @@ class DrivingModel(pl.LightningModule):
 
         # ---- Forward 1: driving loss ----
         input_embeds_1 = torch.cat([vision_embeds, adaptor_embeds], dim=1)
-        input_embeds_1 = input_embeds_1.to(dtype=self.language_model.model.dtype)
+        input_embeds_1 = input_embeds_1.to(dtype=self.language_model.dtype)
         outputs_1 = self.language_model.forward(input_embeds_1)
         _, adaptor_outputs = outputs_1.split(
             [outputs_1.size(1) - valid_wp_size, valid_wp_size], dim=1
@@ -249,7 +252,7 @@ class DrivingModel(pl.LightningModule):
             lang_embeds = self.language_model.model.embed_tokens(lang_tokens)
 
             input_embeds_2 = torch.cat([vision_det, adaptor_det, lang_embeds], dim=1)
-            input_embeds_2 = input_embeds_2.to(dtype=self.language_model.model.dtype)
+            input_embeds_2 = input_embeds_2.to(dtype=self.language_model.dtype)
             outputs_2 = self.language_model.forward(input_embeds_2)
 
             lang_len = lang_embeds.size(1)
@@ -314,7 +317,7 @@ class DrivingModel(pl.LightningModule):
             inputs = self.adaptors(batch)
             adaptor_embeds = inputs["inputs"]
             input_embeds = torch.cat([vision_embeds, adaptor_embeds], dim=1)
-            input_embeds = input_embeds.to(dtype=self.language_model.model.dtype)
+            input_embeds = input_embeds.to(dtype=self.language_model.dtype)
             sampled_tokens, _ = self.language_model.greedy_sample(
                 input_embeds,
                 eos_token_id=self.eos_token_id,
