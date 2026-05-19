@@ -7,7 +7,7 @@
 #SBATCH --cpus-per-task=64           
 #SBATCH --gpus-per-node=4
 #SBATCH --mem=128g                 
-#SBATCH --time=24:00:00                 
+#SBATCH --time=36:00:00                 
 
 
 

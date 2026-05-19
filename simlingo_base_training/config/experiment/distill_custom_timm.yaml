@@ -99,7 +99,7 @@ model:
   enable_language: True
 
   # ---- distillation weights ----
-  distill_gt_w: 1.0
+  distill_gt_w: 0.8
   distill_vision_w: 0.5
   distill_query_w: 0.5
   distill_waypoint_w: 0.3

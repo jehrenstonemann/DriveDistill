@@ -301,9 +301,13 @@ class DistillDrivingModel(pl.LightningModule):
             padding=True,
             truncation=True,
             max_length=200,
-            add_special_tokens=True,
+            add_special_tokens=False,
         )
-        return out['input_ids'].to(self.device), out['attention_mask'].to(self.device)
+        # Manually prepend BOS so training covers the first token prediction
+        bos = torch.full((out['input_ids'].size(0), 1), tok.bos_token_id, dtype=out['input_ids'].dtype)
+        input_ids = torch.cat([bos, out['input_ids']], dim=1)
+        attn_mask = torch.cat([torch.ones(bos.size(0), 1, dtype=out['attention_mask'].dtype), out['attention_mask']], dim=1)
+        return input_ids.to(self.device), attn_mask.to(self.device)
 
     def _make_student_input(
         self, teacher_batch: TeacherDrivingExample
