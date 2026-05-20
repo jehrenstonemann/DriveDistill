@@ -87,7 +87,7 @@ model:
   # ---- student language model ----
   language_model:
     _target_: simlingo_base_training.models.language_model.llama.Llama
-    variant: smollm
+    variant: tiny
     lora: False
 
   # ---- student training hyper-params ----
@@ -96,7 +96,7 @@ model:
   predict_route_as_wps: True
   speed_wps_mode: "2d"
   route_as: target_point
-  enable_language: True
+  enable_language: False
 
   # ---- distillation weights ----
   distill_gt_w: 0.8
@@ -106,7 +106,7 @@ model:
 
 max_epochs: 30
 seed: 42
-gpus: 4
+gpus: 1
 val_every_n_epochs: 2
 name: distill_custom_timm
 enable_wandb: true

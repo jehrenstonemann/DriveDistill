@@ -87,6 +87,27 @@ class DistillDrivingModelConfig(DrivingModelConfig):
 
 
 @dataclass
+class DistillLanguageModelConfig(DistillDrivingModelConfig):
+    # Stage 1 checkpoint to load and freeze
+    stage1_ckpt: str = ""  # path to Stage 1 .ckpt file or DeepSpeed dir
+
+    # Separate language LLM for commentary generation
+    lang_llm: Any = None  # instantiated via Hydra
+
+    # Override: Stage 2 does not need teacher model
+    teacher_ckpt: str = ""
+
+    # Override defaults for language-only training
+    enable_language: bool = False  # student internal language disabled
+    distill_gt_w: float = 0.0
+    distill_vision_w: float = 0.0
+    distill_query_w: float = 0.0
+    distill_waypoint_w: float = 0.0
+
+    _target_: str = "simlingo_base_training.models.distill_language.LanguageDistillModel"
+
+
+@dataclass
 class DrivingDataModuleConfig:
     batch_size: int = 16
     num_workers: int = 10
@@ -166,6 +187,7 @@ def register_configs():
     cs.store(group="data_module", name="driving", node=DrivingDataModuleConfig)
     cs.store(group="model", name="driving", node=DrivingModelConfig)
     cs.store(group="model", name="distill", node=DistillDrivingModelConfig)
+    cs.store(group="model", name="distill_lang", node=DistillLanguageModelConfig)
     cs.store(group="model/vision_model", name="llavanext", node=LLaVAnextEncoderConfig)
     cs.store(group="model/vision_model", name="resnet", node=ResnetEncoderConfig)
     cs.store(group="model/vision_model", name="custom_timm", node=CustomTimmEncoderConfig)

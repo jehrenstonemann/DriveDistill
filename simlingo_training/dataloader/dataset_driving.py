@@ -280,6 +280,11 @@ class Data_Driving(BaseDataset):  # pylint: disable=locally-disabled, invalid-na
                 else:
                     vqa_possible = False  # 走 CoT
 
+            # If commentary is requested but no language data available, resample
+            if self.use_commentary and not cot_possible and not vqa_possible:
+                index = random.randint(0, len(self.images) - 1)
+                continue
+
             if cot_possible:
                 # CoT: 模型学习解释驾驶行为
                 prompt = f"Current speed: {speed_rounded} m/s. {random.choice(target_options)} What should the ego do next?"
