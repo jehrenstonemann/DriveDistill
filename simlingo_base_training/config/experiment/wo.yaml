@@ -1,0 +1,121 @@
+# @package _global_
+# Stage 2: language distillation.
+# Loads frozen student from Stage 1, trains a separate LLM for commentary.
+#
+# DataModule : simlingo_training.DataModule
+#   (teacher provides GT commentary text via language_string)
+
+defaults:
+  - /model: distill_lang                  # DistillLanguageModelConfig
+
+data_module:
+  _target_: simlingo_training.dataloader.datamodule.DataModule
+  batch_size: 32
+  num_workers: 8
+  use_global_img: False
+  train_partitions:
+    all: 0.082
+    acceleration_negative_5: 0.03
+    acceleration_negative_1: 0.03
+    acceleration_positive_1: 0.03
+    acceleration_positive_5: 0.03
+    lateral_control_1_2: 0.12
+    lateral_control_higher_5: 0.12
+    start_from_stop: 0.07
+    vehicle_front: 0.04
+    vehicle_side: 0.08
+    leading_object_vehicle: 0.09
+    leading_object_traffic.stop: 0.07
+    leading_object_traffic.traffic_light: 0.07
+    leading_object_walker: 0.05
+    changed_route: 0.08
+    parkinglane: 0.008
+  train_partitions_dreamer: null
+  driving_dataset:
+    _target_: simlingo_training.dataloader.dataset_driving.Data_Driving
+  dreamer_dataset: null
+  qa_dataset: null
+  insteval_dataset: null
+  base_dataset:
+    data_path: /tmp/p
+    bucket_path: my_dataset1
+    pred_len: 11
+    hist_len: 1
+    cut_bottom_quarter: True
+    use_commentary: True
+    use_qa: False
+    commentary_root: "/tmp/vqa"
+    vqa_root: "/tmp/vqa"
+    qa_augmentation: False
+    commentary_augmentation: False
+    img_augmentation: True
+    img_augmentation_prob: 0.5
+    img_shift_augmentation: True
+    img_shift_augmentation_prob: 0.5
+    use_safety_flag: False
+    skip_first_n_frames: 10
+    num_route_points: 20
+    route_as: target_point_command
+    use_lmdrive_commands: True
+    use_old_towns: True
+    use_town13: True
+    use_only_old_towns: False
+    use_1d_wps: False
+
+model:
+  # Stage 1 checkpoint (frozen student weights)
+  # stage1_ckpt: "/projects/bgpb/zhua/stu_ckpt/epoch=015.ckpt"
+  stage1_ckpt: "/work/hdd/bgpb/zhua/stu_ckpt"
+
+  # ---- frozen student vision backbone ----
+  vision_model:
+    _target_: simlingo_base_training.models.encoder.custom_encoder.CustomTimmEncoderModel
+    variant: "eva02_base_patch14_448"
+    embed_dim: 512
+    freeze: False
+    target_h: 12
+    target_w: 24
+    use_global_img: False
+
+  # ---- frozen student driving LLM ----
+  language_model:
+    _target_: simlingo_base_training.models.language_model.llama.Llama
+    variant: tiny
+    lora: False
+
+  # ---- NEW: separate language LLM (trainable) ----
+  lang_llm:
+    _target_: simlingo_base_training.models.language_model.llama.Llama
+    variant: x-small
+    lora: False
+
+  # ---- student driving params (must match Stage 1) ----
+  lr: 3e-5
+  vision_lr: 3e-5
+  predict_route_as_wps: True
+  speed_wps_mode: "2d"
+  route_as: target_point
+  enable_language: False
+
+  # ---- Perceiver Resampler (compress 288 vision tokens → 64) ----
+  use_perceiver: False
+  perceiver_num_queries: 64
+  perceiver_num_layers: 2
+
+  # ---- Stage 2: only language loss ----
+  distill_gt_w: 0.0
+  distill_vision_w: 0.0
+  distill_query_w: 0.0
+  distill_waypoint_w: 0.0
+
+max_epochs: 30
+seed: 42
+gpus: 1
+val_every_n_epochs: 2
+name: distill_language
+enable_wandb: true
+wandb_project: simlingo_base
+
+hydra:
+  run:
+    dir: ${output_root}/outputs/${wandb_name}_${name}

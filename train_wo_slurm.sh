@@ -17,8 +17,8 @@ conda activate /u/zhua/simlingo/venv/
 
 nproc
 nvidia-smi
-# bash copy_dataset.sh
-# bash copy_vqa.sh
+bash copy_dataset.sh
+bash copy_vqa.sh
 
 
 export REPO_ROOT="/u/zhua/simlingo"

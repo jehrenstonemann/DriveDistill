@@ -94,6 +94,11 @@ class DistillLanguageModelConfig(DistillDrivingModelConfig):
     # Separate language LLM for commentary generation
     lang_llm: Any = None  # instantiated via Hydra
 
+    # Perceiver Resampler to compress vision tokens
+    use_perceiver: bool = False
+    perceiver_num_queries: int = 64
+    perceiver_num_layers: int = 1
+
     # Override: Stage 2 does not need teacher model
     teacher_ckpt: str = ""
 

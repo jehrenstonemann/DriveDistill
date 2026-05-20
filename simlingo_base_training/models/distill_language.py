@@ -28,6 +28,7 @@ from simlingo_training.utils.custom_types import (
 )
 
 from simlingo_base_training.models.driving import DrivingModel as StudentDrivingModel
+from simlingo_base_training.models.perceiver import PerceiverResampler
 from simlingo_base_training.models.utils import configure_params_groups, summarise_losses
 from simlingo_base_training.utils.custom_types import (
     DrivingInput  as StudentDrivingInput,
@@ -62,6 +63,10 @@ class LanguageDistillModel(pl.LightningModule):
         lang_llm: nn.Module = None,
         # ---- teacher (unused in Stage 2, accepted for config compat) ----
         teacher_ckpt: str = "",
+        # ---- perceiver ----
+        use_perceiver: bool = False,
+        perceiver_num_queries: int = 64,
+        perceiver_num_layers: int = 1,
         # ---- distillation weights (all 0 in Stage 2) ----
         distill_gt_w: float = 0.0,
         distill_vision_w: float = 0.0,
@@ -113,6 +118,15 @@ class LanguageDistillModel(pl.LightningModule):
         )
         self.adp_proj_to_lang: nn.Module = (
             nn.Linear(s_hidden, l_hidden, bias=False) if s_hidden != l_hidden else nn.Identity()
+        )
+
+        # ------------------------------------------------------------------ #
+        # 5. Perceiver Resampler (optional) — compress vision tokens
+        # ------------------------------------------------------------------ #
+        self.use_perceiver = use_perceiver
+        self.perceiver = (
+            PerceiverResampler(dim=s_hidden, num_queries=perceiver_num_queries, num_layers=perceiver_num_layers)
+            if use_perceiver else None
         )
 
         # ------------------------------------------------------------------ #
@@ -302,8 +316,10 @@ class LanguageDistillModel(pl.LightningModule):
             s_img = student_example.driving_input.camera_images
             s_vis_raw, _ = self.student.vision_model.forward(s_img, image_sizes=None)
             s_vis = self.student.language_projection(s_vis_raw)
+            if self.perceiver is not None:
+                s_vis = self.perceiver(s_vis)             # 288 → 64 tokens
 
-            # get_fixed_input_embeds = vision + speed + route
+            # get_fixed_input_embeds = vision (+ speed + route)
             fixed_embeds, _ = self.student.get_fixed_input_embeds(
                 student_example.driving_input, vision_embeds=s_vis
             )
@@ -323,6 +339,13 @@ class LanguageDistillModel(pl.LightningModule):
 
         vis_proj = self.vis_proj_to_lang(fixed_embeds.detach().to(_dtype))
         adp_proj = self.adp_proj_to_lang(adaptor_feats.detach().to(_dtype))
+
+        if self.global_step <= 2:
+            prefix_total = vis_proj.shape[1] + adp_proj.shape[1]
+            print(f"[step={self.global_step}] prefix: "
+                  f"vision={s_vis.shape[1]} + speed=1 + route={student_example.driving_input.map_route.shape[1]} → fixed={fixed_embeds.shape[1]}, "
+                  f"adaptor_out={adp_proj.shape[1]}, "
+                  f"total_prefix={prefix_total}")
 
         # ------------------------------------------------------------------ #
         # 3. Language CE loss
@@ -428,7 +451,7 @@ class LanguageDistillModel(pl.LightningModule):
     def configure_optimizers(self):
         param_groups = [
             ParamGroup(r"^lang_llm\..*", self.lr, self.weight_decay),
-            ParamGroup(r"^(vis_proj_to_lang|adp_proj_to_lang)\..*", self.lr, self.weight_decay),
+            ParamGroup(r"^(vis_proj_to_lang|adp_proj_to_lang|perceiver)\..*", self.lr, self.weight_decay),
         ]
         optimizer_class = (
             FusedAdam if isinstance(self.trainer.strategy, pl.strategies.DeepSpeedStrategy)

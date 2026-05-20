@@ -11,7 +11,7 @@ defaults:
 data_module:
   _target_: simlingo_training.dataloader.datamodule.DataModule
   batch_size: 32
-  num_workers: 4
+  num_workers: 8
   use_global_img: False
   train_partitions:
     all: 0.082
@@ -64,7 +64,8 @@ data_module:
 
 model:
   # Stage 1 checkpoint (frozen student weights)
-  stage1_ckpt: "/projects/bgpb/zhua/stu_ckpt/epoch=015.ckpt"
+  # stage1_ckpt: "/projects/bgpb/zhua/stu_ckpt/epoch=015.ckpt"
+  stage1_ckpt: "/work/hdd/bgpb/zhua/stu_ckpt"
 
   # ---- frozen student vision backbone ----
   vision_model:
@@ -95,6 +96,11 @@ model:
   speed_wps_mode: "2d"
   route_as: target_point
   enable_language: False
+
+  # ---- Perceiver Resampler (compress 288 vision tokens → 64) ----
+  use_perceiver: True
+  perceiver_num_queries: 64
+  perceiver_num_layers: 2
 
   # ---- Stage 2: only language loss ----
   distill_gt_w: 0.0
