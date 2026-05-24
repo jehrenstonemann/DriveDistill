@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=simlingo_train
+#SBATCH --job-name=simlingo_train_wo
 #SBATCH --account=bgpb-delta-gpu       
 #SBATCH --partition=gpuA100x4 
 #SBATCH --nodes=1

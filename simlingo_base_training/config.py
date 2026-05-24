@@ -99,6 +99,11 @@ class DistillLanguageModelConfig(DistillDrivingModelConfig):
     perceiver_num_queries: int = 64
     perceiver_num_layers: int = 1
 
+    # KL distillation
+    use_kl_distill: bool = False
+    kl_temperature: float = 1.0
+    kl_loss_weight: float = 1.0
+
     # Override: Stage 2 does not need teacher model
     teacher_ckpt: str = ""
 

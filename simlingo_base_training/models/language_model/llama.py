@@ -37,6 +37,9 @@ CONFIGS: Dict[str, Dict[str, Any]] = {
         mlp_type="gelu_new",
         parallel_attn_mlp=True,
     ),
+    "x-small-qwen": dict(num_hidden_layers=14, num_attention_heads=8,
+        hidden_size=1024, intermediate_size=4096,
+        vocab_size=151655, tie_word_embeddings=True),
 }
 
 
@@ -78,7 +81,15 @@ class Llama(nn.Module):
             config_overrides = CONFIGS[variant].copy()
             configuration = LlamaConfig(**config_overrides)
             self.model = LlamaModel(configuration)
-            self.tokenizer = AutoTokenizer.from_pretrained("NousResearch/Llama-2-7b-hf")
+            if variant == "x-small-qwen":
+                self.tokenizer = AutoTokenizer.from_pretrained(
+                    "OpenGVLab/InternVL2-1B", trust_remote_code=True
+                )
+                if self.tokenizer.bos_token is None:
+                    self.tokenizer.bos_token = '<|im_start|>'
+                    self.tokenizer.bos_token_id = self.tokenizer.convert_tokens_to_ids('<|im_start|>')
+            else:
+                self.tokenizer = AutoTokenizer.from_pretrained("NousResearch/Llama-2-7b-hf")
             if self.tokenizer.pad_token is None:
                 self.tokenizer.pad_token = self.tokenizer.eos_token
 
@@ -99,6 +110,8 @@ class Llama(nn.Module):
             self.hidden_size = self.model.config.hidden_size
             self.max_position_embeddings = self.model.config.max_position_embeddings
             self.lm_head = nn.Linear(self.hidden_size, self.vocab_size, bias=False)
+            if variant == "x-small-qwen":
+                self.lm_head.weight = self.model.embed_tokens.weight  # tie
             self._dtype = torch.float32
 
     @property

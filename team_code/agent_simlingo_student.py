@@ -30,6 +30,8 @@ from team_code.agent_simlingo import (
     residual_state_x,
     state_mean,
 )
+from srunner.scenariomanager.carla_data_provider import CarlaDataProvider
+
 from team_code.config_simlingo import GlobalConfig
 from team_code.nav_planner import LateralPIDController, RoutePlanner
 from team_code.simlingo_utils import get_camera_extrinsics, get_camera_intrinsics, get_rotation_matrix, project_points
@@ -239,6 +241,10 @@ class SimlingoStudentAgent(LingoAgent):
             self.filter_initialized = False
         self.state_log = deque(maxlen=max((self.lidar_seq_len * self.data_save_freq), 2))
 
+        self.collision_buffer = deque(maxlen=200)  # 10s * 20fps
+        self.collision_occurred = False
+        self._collision_sensor = None
+
         save_root = os.environ.get("SAVE_PATH") or ""
         self.save_path = save_root + str(self.save_path_root)
 
@@ -388,9 +394,48 @@ class SimlingoStudentAgent(LingoAgent):
             "target_point": result["target_point"].to(_dt),
         }
 
+        self.collision_buffer.append({
+            "camera_images": rgb[0].copy(),
+            "vehicle_speed": speed,
+            "map_route": ego_target_point.copy(),
+            "target_point": ego_target_point.copy(),
+            "next_target_point": ego_next_target_point.copy(),
+            "step": self.step,
+        })
+
         self.prompt_tp = prompt_tp
         self.prompt = prompt_tp
         return result
+
+    def _init(self):
+        super()._init()
+        world = CarlaDataProvider.get_world()
+        ego = CarlaDataProvider.get_hero_actor()
+        blueprint = world.get_blueprint_library().find("sensor.other.collision")
+        self._collision_sensor = world.spawn_actor(blueprint, carla.Transform(), attach_to=ego)
+        self._collision_sensor.listen(lambda event: self._on_collision(event))
+
+    def _on_collision(self, event):
+        self.collision_occurred = True
+
+    def _dump_collision_buffer(self):
+        if not self.collision_buffer:
+            return
+        save_dir = Path(self.save_path) / "collision_dump"
+        save_dir.mkdir(parents=True, exist_ok=True)
+        ts = time.strftime("%Y%m%d_%H%M%S")
+        save_file = save_dir / f"collision_step{self.step}_{ts}.pt"
+        buffer_list = list(self.collision_buffer)
+        buffer_data = {
+            "camera_images": np.stack([e["camera_images"] for e in buffer_list]),
+            "vehicle_speed": np.array([e["vehicle_speed"] for e in buffer_list]),
+            "map_route": np.stack([e["map_route"] for e in buffer_list]),
+            "target_point": np.stack([e["target_point"] for e in buffer_list]),
+            "next_target_point": np.stack([e["next_target_point"] for e in buffer_list]),
+            "steps": [e["step"] for e in buffer_list],
+        }
+        torch.save(buffer_data, save_file)
+        print(f"[CollisionDump] Saved {len(buffer_list)} frames to {save_file}")
 
     @torch.no_grad()
     def run_step(self, input_data, timestamp, sensors=None):
@@ -471,9 +516,17 @@ class SimlingoStudentAgent(LingoAgent):
             json.dump(self.metric_info, outfile, indent=4)
             outfile.close()
 
+        if self.collision_occurred:
+            self._dump_collision_buffer()
+            self.collision_occurred = False
+
         return control
 
     def destroy(self, results=None):
+        if self._collision_sensor is not None:
+            self._collision_sensor.stop()
+            self._collision_sensor.destroy()
+            self._collision_sensor = None
         if getattr(self, "model", None) is not None:
             del self.model
         if getattr(self, "config", None) is not None:

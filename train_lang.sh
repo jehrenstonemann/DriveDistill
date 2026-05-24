@@ -1,13 +1,13 @@
 #!/bin/bash
-#SBATCH --job-name=simlingo_train
+#SBATCH --job-name=simlingo_train_with
 #SBATCH --account=bgpb-delta-gpu       
 #SBATCH --partition=gpuA100x4 
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16         
 #SBATCH --gpus-per-node=1
-#SBATCH --mem=32g                 
-#SBATCH --time=20:00:00                 
+#SBATCH --mem=64g                 
+#SBATCH --time=18:00:00                 
 
 
 

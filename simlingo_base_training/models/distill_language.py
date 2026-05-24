@@ -61,12 +61,16 @@ class LanguageDistillModel(pl.LightningModule):
         stage1_ckpt: str = "",
         # ---- new language LLM ----
         lang_llm: nn.Module = None,
-        # ---- teacher (unused in Stage 2, accepted for config compat) ----
+        # ---- teacher (loaded only when use_kl_distill=True) ----
         teacher_ckpt: str = "",
         # ---- perceiver ----
         use_perceiver: bool = False,
         perceiver_num_queries: int = 64,
         perceiver_num_layers: int = 1,
+        # ---- KL distillation ----
+        use_kl_distill: bool = False,
+        kl_temperature: float = 1.0,
+        kl_loss_weight: float = 1.0,
         # ---- distillation weights (all 0 in Stage 2) ----
         distill_gt_w: float = 0.0,
         distill_vision_w: float = 0.0,
@@ -130,12 +134,102 @@ class LanguageDistillModel(pl.LightningModule):
         )
 
         # ------------------------------------------------------------------ #
+        # 6. KL distillation (optional)
+        # ------------------------------------------------------------------ #
+        self.use_kl_distill = use_kl_distill
+        self.kl_temperature = kl_temperature
+        self.kl_loss_weight = kl_loss_weight
+        if use_kl_distill:
+            assert teacher_ckpt, "teacher_ckpt required for KL distillation"
+            teacher = self._load_teacher(teacher_ckpt)
+            teacher.eval()
+            for p in teacher.parameters():
+                p.requires_grad = False
+            self.teacher = teacher
+        else:
+            self.teacher = None
+
+        # ------------------------------------------------------------------ #
         # Hyper-params
         # ------------------------------------------------------------------ #
         self.lr          = lr
         self.weight_decay = weight_decay
         self.betas       = betas
         self.pct_start   = pct_start
+
+    # ------------------------------------------------------------------ #
+    # Teacher loading (for KL distillation)
+    # ------------------------------------------------------------------ #
+
+    @staticmethod
+    def _load_teacher(ckpt_path: str):
+        import os, hydra
+        from omegaconf import OmegaConf
+        from transformers import AutoProcessor
+        from simlingo_training.models.driving import DrivingModel as TeacherModel
+
+        if os.path.isdir(ckpt_path):
+            pytorch_model_pt = os.path.join(ckpt_path, "pytorch_model.pt")
+            if os.path.exists(pytorch_model_pt):
+                state_dict = torch.load(pytorch_model_pt, map_location="cpu")
+            else:
+                from deepspeed.utils.zero_to_fp32 import get_fp32_state_dict_from_zero_checkpoint
+                state_dict = get_fp32_state_dict_from_zero_checkpoint(ckpt_path)
+            if any(k.startswith("module.") for k in state_dict):
+                state_dict = {k[len("module."):]: v for k, v in state_dict.items()}
+            run_dir = os.path.dirname(os.path.dirname(ckpt_path))
+            hydra_cfg_path = os.path.join(run_dir, ".hydra", "config.yaml")
+            cfg = OmegaConf.load(hydra_cfg_path)
+            vision_variant = cfg.model.vision_model.variant
+            processor = AutoProcessor.from_pretrained(vision_variant, trust_remote_code=True)
+            _tok = processor.tokenizer if hasattr(processor, 'tokenizer') else processor
+            _tok.add_special_tokens({'additional_special_tokens': [
+                '<WAYPOINTS>', '<WAYPOINTS_DIFF>', '<ORG_WAYPOINTS_DIFF>', '<ORG_WAYPOINTS>',
+                '<WAYPOINT_LAST>', '<ROUTE>', '<ROUTE_DIFF>', '<TARGET_POINT>',
+            ]})
+            _tok.padding_side = "left"
+            teacher = hydra.utils.instantiate(
+                cfg.model, cfg_data_module=cfg.data_module, processor=processor, cache_dir=None, _recursive_=False,
+            )
+            teacher.load_state_dict(state_dict, strict=False)
+            print(f"\033[92m[LanguageDistill] Teacher loaded: {ckpt_path}\033[0m")
+            return teacher
+
+        try:
+            teacher = TeacherModel.load_from_checkpoint(ckpt_path, map_location="cpu", strict=False)
+            return teacher
+        except Exception:
+            pass
+        ckpt = torch.load(ckpt_path, map_location="cpu")
+        state_dict = ckpt.get("state_dict", ckpt)
+        hp = ckpt.get("hyper_parameters", {})
+        teacher = TeacherModel(**hp)
+        teacher.load_state_dict(state_dict, strict=False)
+        print(f"\033[92m[LanguageDistill] Teacher loaded: {ckpt_path}\033[0m")
+        return teacher
+
+    # ------------------------------------------------------------------ #
+    # KL loss
+    # ------------------------------------------------------------------ #
+
+    @staticmethod
+    def _kl_loss(student_logits, teacher_logits, mask, tau):
+        """KL divergence with temperature scaling.
+
+        L_KL = τ² · D_KL( softmax(Z_teacher/τ) || softmax(Z_student/τ) )
+
+        Args:
+            student_logits: [B, L, V] student logits
+            teacher_logits: [B, L, V] teacher logits (detached)
+            mask: [B, L] attention mask (1=valid, 0=pad)
+            tau: temperature
+        """
+        t_probs = F.softmax(teacher_logits / tau, dim=-1)
+        s_log_probs = F.log_softmax(student_logits / tau, dim=-1)
+        kl = F.kl_div(s_log_probs, t_probs, reduction='none', log_target=False).sum(-1)  # [B, L]
+        kl_total = (kl * mask.float()).sum()       # sum over all tokens in batch
+        n_valid = mask.float().sum().clamp_min(1)  # total valid tokens in batch
+        return tau * tau * kl_total / n_valid
 
     # ------------------------------------------------------------------ #
     # Stage 1 checkpoint loading
@@ -350,21 +444,17 @@ class LanguageDistillModel(pl.LightningModule):
         # ------------------------------------------------------------------ #
         # 3. Language CE loss
         # ------------------------------------------------------------------ #
-        lang_loss = torch.tensor(0.0, device=device, dtype=_dtype)
+        ce_loss = torch.tensor(0.0, device=device, dtype=_dtype)
+        kl_loss = torch.tensor(0.0, device=device, dtype=_dtype)
         student_label = student_example.driving_label
 
         if student_label.language_tokens is not None:
             lang_tokens = student_label.language_tokens.long()
             lang_embeds = self.lang_llm.model.embed_tokens(lang_tokens)
 
-            # BOS embedding
-            bos_id = self.lang_llm.tokenizer.bos_token_id
-            bos_embed = self.lang_llm.model.embed_tokens(
-                torch.full((lang_tokens.size(0), 1), bos_id, dtype=torch.long, device=device)
-            )
-
-            # Full input: [fixed_embeds, adaptor_feats, BOS, lang_tokens]
-            input_embeds = torch.cat([vis_proj, adp_proj, bos_embed, lang_embeds], dim=1)
+            # Full input: [fixed_embeds, adaptor_feats, lang_tokens]
+            #   lang_tokens already includes BOS from _tokenize_commentary
+            input_embeds = torch.cat([vis_proj, adp_proj, lang_embeds], dim=1)
             input_embeds = input_embeds.to(dtype=_dtype)
 
             out = self.lang_llm.forward(input_embeds)
@@ -386,7 +476,79 @@ class LanguageDistillModel(pl.LightningModule):
             ).view(targets.shape)
             ce_masked = (ce * mask.float()).sum(-1)
             n_valid = mask.float().sum(-1).clamp_min(1)
-            lang_loss = (ce_masked / n_valid).mean()
+            ce_loss = (ce_masked / n_valid).mean()
+
+            # ---- KL distillation (optional) ----
+            if self.use_kl_distill and self.teacher is not None:
+                _ss = self.global_step
+                if _ss <= 3: print(f"[step={_ss}] KL: teacher found, extracting logits...")
+                with torch.no_grad():
+                    t_adaptor_dict = self.teacher.adaptors(teacher_batch, inference=False)
+                    _, t_adaptor_logits, _ = self.teacher.forward_model_with_vis(
+                        teacher_batch.driving_input, t_adaptor_dict
+                    )
+                    # Extract answer-only logits using loss_masking
+                    loss_mask = teacher_batch.driving_input.prompt.loss_masking  # [B, L_prompt]
+                    # Adaptor output positions: loss_mask positions are in the language portion
+                    n_driving = sum(self.teacher.adaptors.driving.sizes.values())
+                    t_lang_all = t_adaptor_logits[:, :-n_driving, :]  # [B, L_lang, V]
+                    # Find answer positions: loss_masking=True tokens, shifted by 1 for next-token pred
+                    answer_mask = loss_mask[:, 1:]  # [B, L_prompt-1]  position i→target i+1
+                    # Extract logits at answer positions for each sample
+                    t_answer_list = []
+                    for b in range(t_lang_all.size(0)):
+                        a_pos = answer_mask[b].nonzero(as_tuple=True)[0]
+                        if a_pos.numel() > 0 and a_pos.max() < t_lang_all.size(1):
+                            t_answer_list.append(t_lang_all[b, a_pos])  # [L_b, V]
+                    if _ss <= 3:
+                        lens = [t.size(0) for t in t_answer_list] if t_answer_list else []
+                        print(f"[step={_ss}] KL: t_lang_all={t_lang_all.shape}, "
+                              f"answer_samples={len(t_answer_list)}, lens=[{min(lens) if lens else 0}..{max(lens) if lens else 0}]")
+                    if not t_answer_list:
+                        t_answer_list = None
+
+                # Per-sample alignment: student's m tokens determine the boundary.
+                #   teacher answer: [im_start, ass, \n, t1...t_k, Waypoints, im_end, ...]
+                #   student:        [BOS, t1...t_k]
+                #   → teacher[assistant_prefix : + k-1] ↔ student[1 : k]
+                if t_answer_list is not None and t_answer_list[0].size(1) == lang_logits.size(2):
+                    t_pre = 3  # <|im_start|>assistant\n
+                    all_kl, all_valid = [], []
+                    for b in range(len(t_answer_list)):
+                        # m = number of student commentary tokens (from mask, excl BOS)
+                        m_stu = int(mask[b].sum().item())
+                        t_len = t_answer_list[b].size(0)
+                        na = min(lang_logits.size(1) - 1, m_stu - 2, t_len - t_pre)
+                        if _ss <= 2:
+                            # Teacher's actual input tokens (full chat template)
+                            t_phrase_ids = teacher_batch.driving_input.prompt.phrase_ids[b]
+                            # Answer positions from unshifted loss_mask
+                            a_pos = loss_mask[b].nonzero(as_tuple=True)[0]
+                            # Extract answer tokens and strip prefix
+                            t_answer_tokens = t_phrase_ids[a_pos]  # actual teacher answer tokens
+                            t_commentary = t_answer_tokens[t_pre:t_pre + na]
+                            s_commentary = student_label.language_tokens[b, 1:1 + na]  # student
+                            match_n = (t_commentary == s_commentary).sum().item()
+                            t_txt = self.lang_llm.tokenizer.decode(t_commentary, skip_special_tokens=True)
+                            s_txt = self.lang_llm.tokenizer.decode(s_commentary, skip_special_tokens=True)
+                            print(f"[step={_ss}][b={b}] match={match_n}/{na} "
+                                  f"tea_ids(0)={t_commentary[0].item()} stu_ids(0)={s_commentary[0].item()}")
+                            print(f"[step={_ss}][b={b}] tea: {t_txt[:100]}")
+                            print(f"[step={_ss}][b={b}] stu: {s_txt[:100]}")
+                        if na > 0:
+                            m_valid = mask[b, 1:1 + na].float()
+                            t_log = t_answer_list[b][t_pre:t_pre + na]
+                            s_log = lang_logits[b, 1:1 + na]
+                            if m_valid.sum() > 0:
+                                kl_per = F.kl_div(
+                                    F.log_softmax(s_log / self.kl_temperature, dim=-1),
+                                    F.softmax(t_log / self.kl_temperature, dim=-1),
+                                    reduction='none', log_target=False
+                                ).sum(-1) * m_valid
+                                all_kl.append(kl_per.sum())
+                                all_valid.append(m_valid.sum())
+                    if all_kl:
+                        kl_loss = (self.kl_temperature ** 2) * sum(all_kl) / sum(all_valid)
 
             if self.global_step % 50 == 0 or self.global_step <= 5:
                 dt_total = time.perf_counter() - t_total
@@ -396,17 +558,18 @@ class LanguageDistillModel(pl.LightningModule):
                     tok_decoded = tok.decode(lang_tokens[b_i], skip_special_tokens=True)
                     print(f"[step={self.global_step}][b={b_i}] raw: {raw_answers[b_i][:120]}")
                     print(f"[step={self.global_step}][b={b_i}] tok: {tok_decoded[:120]}")
-                print(f"[step={self.global_step}] lang_ce: {lang_loss.item():.4f}  "
+                print(f"[step={self.global_step}] ce={ce_loss.item():.4f}  kl={kl_loss.item():.4f}  "
                       f"time={dt_total*1000:.0f}ms")
 
         # ------------------------------------------------------------------ #
-        # 4. Total loss (only language)
+        # 4. Total loss (CE + weighted KL)
         # ------------------------------------------------------------------ #
-        total_loss = lang_loss
+        total_loss = ce_loss + self.kl_loss_weight * kl_loss
 
         ones = lambda v: torch.ones(1, dtype=torch.long, device=v.device)
         combined = {
-            "lang_ce_loss": (lang_loss.unsqueeze(0), ones(lang_loss)),
+            "lang_ce_loss": (ce_loss.unsqueeze(0), ones(ce_loss)),
+            "lang_kl_loss": (kl_loss.unsqueeze(0), ones(kl_loss)),
         }
         base_summary = summarise_losses(combined)
         return TrainingOutput(
@@ -415,7 +578,8 @@ class LanguageDistillModel(pl.LightningModule):
             loss_counts=base_summary.loss_counts,
             loss_averages={
                 **base_summary.loss_averages,
-                "lang_ce": lang_loss.detach(),
+                "lang_ce": ce_loss.detach(),
+                "lang_kl": kl_loss.detach(),
             },
         )
 
