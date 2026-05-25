@@ -242,8 +242,10 @@ class SimlingoStudentAgent(LingoAgent):
         self.state_log = deque(maxlen=max((self.lidar_seq_len * self.data_save_freq), 2))
 
         self.collision_buffer = deque(maxlen=200)  # 10s * 20fps
-        self.collision_occurred = False
+        self._dump_trigger = None  # "collision" / "lane_invasion" / "red_light"
         self._collision_sensor = None
+        self._lane_invasion_sensor = None
+        self._near_red_light = False
 
         save_root = os.environ.get("SAVE_PATH") or ""
         self.save_path = save_root + str(self.save_path_root)
@@ -403,6 +405,9 @@ class SimlingoStudentAgent(LingoAgent):
             "step": self.step,
         })
 
+        if self._check_red_light():
+            self._dump_trigger = "red_light"
+
         self.prompt_tp = prompt_tp
         self.prompt = prompt_tp
         return result
@@ -411,20 +416,25 @@ class SimlingoStudentAgent(LingoAgent):
         super()._init()
         world = CarlaDataProvider.get_world()
         ego = CarlaDataProvider.get_hero_actor()
-        blueprint = world.get_blueprint_library().find("sensor.other.collision")
-        self._collision_sensor = world.spawn_actor(blueprint, carla.Transform(), attach_to=ego)
-        self._collision_sensor.listen(lambda event: self._on_collision(event))
 
-    def _on_collision(self, event):
-        self.collision_occurred = True
+        bp_col = world.get_blueprint_library().find("sensor.other.collision")
+        self._collision_sensor = world.spawn_actor(bp_col, carla.Transform(), attach_to=ego)
+        self._collision_sensor.listen(lambda event: self._on_dump_trigger("collision"))
 
-    def _dump_collision_buffer(self):
+        bp_lane = world.get_blueprint_library().find("sensor.other.lane_invasion")
+        self._lane_invasion_sensor = world.spawn_actor(bp_lane, carla.Transform(), attach_to=ego)
+        self._lane_invasion_sensor.listen(lambda event: self._on_dump_trigger("lane_invasion"))
+
+    def _on_dump_trigger(self, reason):
+        self._dump_trigger = reason
+
+    def _dump_event_buffer(self, reason):
         if not self.collision_buffer:
             return
         save_dir = Path(self.save_path) / "collision_dump"
         save_dir.mkdir(parents=True, exist_ok=True)
         ts = time.strftime("%Y%m%d_%H%M%S")
-        save_file = save_dir / f"collision_step{self.step}_{ts}.pt"
+        save_file = save_dir / f"{reason}_step{self.step}_{ts}.pt"
         buffer_list = list(self.collision_buffer)
         buffer_data = {
             "camera_images": np.stack([e["camera_images"] for e in buffer_list]),
@@ -435,7 +445,54 @@ class SimlingoStudentAgent(LingoAgent):
             "steps": [e["step"] for e in buffer_list],
         }
         torch.save(buffer_data, save_file)
-        print(f"[CollisionDump] Saved {len(buffer_list)} frames to {save_file}")
+        print(f"[EventDump] {reason} — saved {len(buffer_list)} frames to {save_file}")
+
+    def _check_red_light(self):
+        """检测是否闯了红灯，闯了返回 True。两段状态机：
+        1. 靠近红灯停止线 → 记 _near_red_light
+        2. 下一帧起，检查是否已越过停止线 → 闯红灯
+        """
+        world = CarlaDataProvider.get_world()
+        if world is None:
+            return False
+        ego = CarlaDataProvider.get_hero_actor()
+        if ego is None:
+            return False
+        loc = ego.get_location()
+        traffic_light = ego.get_traffic_light()
+        if traffic_light is None:
+            self._near_red_light = False
+            return False
+        if traffic_light.state != carla.TrafficLightState.Red:
+            self._near_red_light = False
+            return False
+
+        # 红灯 — 查最近停止线的距离
+        stop_wps = traffic_light.get_stop_waypoints()
+        min_dist = float("inf")
+        closest_swp = None
+        for swp in stop_wps:
+            d = loc.distance(swp.transform.location)
+            if d < min_dist:
+                min_dist = d
+                closest_swp = swp
+
+        if closest_swp is None:
+            return False
+
+        if not self._near_red_light:
+            if min_dist < 5.0:
+                self._near_red_light = True
+            return False
+
+        # 已在红灯附近 — 检查是否越过了停止线
+        ve_fwd = ego.get_transform().get_forward_vector()
+        wp_fwd = closest_swp.transform.get_forward_vector()
+        dot = ve_fwd.x * wp_fwd.x + ve_fwd.y * wp_fwd.y + ve_fwd.z * wp_fwd.z
+        if dot > 0 and min_dist < 3.0:
+            self._near_red_light = False
+            return True
+        return False
 
     @torch.no_grad()
     def run_step(self, input_data, timestamp, sensors=None):
@@ -516,9 +573,9 @@ class SimlingoStudentAgent(LingoAgent):
             json.dump(self.metric_info, outfile, indent=4)
             outfile.close()
 
-        if self.collision_occurred:
-            self._dump_collision_buffer()
-            self.collision_occurred = False
+        if self._dump_trigger is not None:
+            self._dump_event_buffer(self._dump_trigger)
+            self._dump_trigger = None
 
         return control
 
@@ -527,6 +584,10 @@ class SimlingoStudentAgent(LingoAgent):
             self._collision_sensor.stop()
             self._collision_sensor.destroy()
             self._collision_sensor = None
+        if self._lane_invasion_sensor is not None:
+            self._lane_invasion_sensor.stop()
+            self._lane_invasion_sensor.destroy()
+            self._lane_invasion_sensor = None
         if getattr(self, "model", None) is not None:
             del self.model
         if getattr(self, "config", None) is not None:

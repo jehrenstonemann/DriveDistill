@@ -20,7 +20,7 @@ from team_code.simlingo_utils import project_points, get_camera_intrinsics, get_
 # ---- 硬编码配置，按需修改 ----
 STAGE2_CKPT = os.environ.get("STAGE2_CKPT", "/work/hdd/bgpb/zhua/lang_distill/outputs/2026_05_23_06_13_07_distill_language/checkpoints/epoch=007.ckpt")
 STAGE1_CKPT = os.environ.get("STAGE1_CKPT", "/work/hdd/bgpb/zhua/stu_ckpt")                 # 留空用 config 里的默认值
-CRASH_DUMP = os.environ.get("CRASH_DUMP", "/u/zhua/simlingo/eval_results/crash/021/viz/021RouteScenario_2215_rep0_Town12_BlockedIntersection_1_25_05_24_14_05_32/collision_dump/collision_step949_20260524_140847.pt")                   # crash dump .pt 路径
+CRASH_DUMP = os.environ.get("CRASH_DUMP", "/u/zhua/simlingo/eval_results/crash/099/viz/099RouteScenario_3876_rep0_Town13_VanillaSignalizedTurnEncounterRedLight_1_23_05_25_13_34_09/collision_dump/lane_invasion_step355_20260525_133627.pt")                   # crash dump .pt 路径
 MAX_NEW_TOKENS = int(os.environ.get("MAX_NEW_TOKENS", "30"))
 DEVICE = os.environ.get("DEVICE", "cuda")
 

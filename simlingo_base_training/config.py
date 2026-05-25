@@ -107,6 +107,9 @@ class DistillLanguageModelConfig(DistillDrivingModelConfig):
     # Override: Stage 2 does not need teacher model
     teacher_ckpt: str = ""
 
+    # Stage 2 checkpoint to load lang_llm/proj/perceiver weights
+    stage2_ckpt: str = ""
+
     # Override defaults for language-only training
     enable_language: bool = False  # student internal language disabled
     distill_gt_w: float = 0.0

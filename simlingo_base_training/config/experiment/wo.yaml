@@ -10,10 +10,11 @@ defaults:
 
 data_module:
   _target_: simlingo_training.dataloader.datamodule.DataModule
-  batch_size: 32
+  batch_size: 24
   num_workers: 8
   use_global_img: False
   train_partitions:
+    # all: 1.0
     all: 0.082
     acceleration_negative_5: 0.03
     acceleration_negative_1: 0.03
@@ -43,7 +44,7 @@ data_module:
     hist_len: 1
     cut_bottom_quarter: True
     use_commentary: True
-    use_qa: False
+    use_qa: True
     commentary_root: "/tmp/vqa"
     vqa_root: "/tmp/vqa"
     qa_augmentation: False
@@ -86,7 +87,7 @@ model:
   # ---- NEW: separate language LLM (trainable) ----
   lang_llm:
     _target_: simlingo_base_training.models.language_model.llama.Llama
-    variant: x-small
+    variant: x-small-qwen
     lora: False
 
   # ---- student driving params (must match Stage 1) ----
@@ -98,9 +99,18 @@ model:
   enable_language: False
 
   # ---- Perceiver Resampler (compress 288 vision tokens → 64) ----
-  use_perceiver: False
+  use_perceiver: True
   perceiver_num_queries: 64
   perceiver_num_layers: 2
+
+  # ---- KL distillation (teacher logits as soft targets) ----
+  use_kl_distill: False
+  kl_temperature: 1.0
+  kl_loss_weight: 0.8
+  teacher_ckpt: "/u/zhua/simlingo/model/simlingo/checkpoints/epoch=013.ckpt"
+
+  # ---- Stage 2 pretrained weights (optional) ----
+  stage2_ckpt: "/projects/bgpb/zhua/stu_ckpt/epoch=015.ckpt"
 
   # ---- Stage 2: only language loss ----
   distill_gt_w: 0.0

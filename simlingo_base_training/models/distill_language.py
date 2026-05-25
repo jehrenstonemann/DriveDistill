@@ -63,6 +63,8 @@ class LanguageDistillModel(pl.LightningModule):
         lang_llm: nn.Module = None,
         # ---- teacher (loaded only when use_kl_distill=True) ----
         teacher_ckpt: str = "",
+        # ---- Stage 2 pretrained weights (optional) ----
+        stage2_ckpt: str = "",
         # ---- perceiver ----
         use_perceiver: bool = False,
         perceiver_num_queries: int = 64,
@@ -148,6 +150,12 @@ class LanguageDistillModel(pl.LightningModule):
             self.teacher = teacher
         else:
             self.teacher = None
+
+        # ------------------------------------------------------------------ #
+        # 7. Stage 2 checkpoint (optional weights-only init)
+        # ------------------------------------------------------------------ #
+        if stage2_ckpt:
+            self._load_stage2_weights(stage2_ckpt)
 
         # ------------------------------------------------------------------ #
         # Hyper-params
@@ -268,6 +276,31 @@ class LanguageDistillModel(pl.LightningModule):
             print(f"[LanguageDistill] Student unexpected keys ({len(unexpected)}): {unexpected[:5]} …")
         print(f"\033[92m[LanguageDistill] Frozen student loaded from: {ckpt_path}\033[0m")
 
+    def _load_stage2_weights(self, ckpt_path: str):
+        """Load trainable weights (lang_llm, proj, perceiver) from a Stage 2 checkpoint."""
+        import os
+        from deepspeed.utils.zero_to_fp32 import get_fp32_state_dict_from_zero_checkpoint
+
+        if os.path.isdir(ckpt_path):
+            pt = os.path.join(ckpt_path, "pytorch_model.pt")
+            if os.path.exists(pt):
+                state_dict = torch.load(pt, map_location="cpu")
+            else:
+                state_dict = get_fp32_state_dict_from_zero_checkpoint(ckpt_path)
+        else:
+            ckpt = torch.load(ckpt_path, map_location="cpu")
+            state_dict = ckpt.get("state_dict", ckpt)
+
+        if any(k.startswith("module.") for k in state_dict):
+            state_dict = {k[len("module."):]: v for k, v in state_dict.items()}
+
+        missing, unexpected = self.load_state_dict(state_dict, strict=False)
+        if missing:
+            print(f"[LanguageDistill] Stage2 missing keys ({len(missing)}): {missing[:5]} …")
+        if unexpected:
+            print(f"[LanguageDistill] Stage2 unexpected keys ({len(unexpected)}): {unexpected[:5]} …")
+        print(f"\033[92m[LanguageDistill] Stage2 weights loaded from: {ckpt_path}\033[0m")
+
     # ------------------------------------------------------------------ #
     # Build student input from teacher batch
     # ------------------------------------------------------------------ #
@@ -275,7 +308,12 @@ class LanguageDistillModel(pl.LightningModule):
     def _tokenize_commentary(self, teacher_batch):
         """Tokenize teacher's answer text for language CE loss.
 
-        Uses lang_llm's tokenizer for vocabulary consistency.
+        Returns (input_ids [B, L], loss_mask [B, L]).
+        loss_mask: 1 = train on this position being predicted (as target), 0 = ignore.
+
+        QA mode:     [Q_tokens, BOS, A_tokens]   loss on A only
+        Commentary:  [BOS, text_tokens]           loss on all
+        Waypoints:   [BOS]                        loss 0 (no language)
         """
         try:
             ans_strings = teacher_batch.driving_label.answer.language_string
@@ -289,38 +327,59 @@ class LanguageDistillModel(pl.LightningModule):
         except AttributeError:
             pr_strings = [""] * len(ans_strings)
 
-        cleaned = []
+        tok = self.lang_llm.tokenizer
+        bos_id = tok.bos_token_id
+        pad_id = tok.pad_token_id or 0
+
+        all_ids, all_masks = [], []
         for i, s in enumerate(ans_strings):
             if s.strip() == "Waypoints:":
-                cleaned.append("")
+                all_ids.append([bos_id])
+                all_masks.append([0])
             elif s.startswith("A: "):
+                # QA mode: extract Q from prompt, build [Q, BOS, A]
                 a_text = s[3:].strip()
                 q_text = ""
                 if i < len(pr_strings) and pr_strings[i]:
                     p = pr_strings[i]
                     q_marker = " Q: "
                     if q_marker in p:
-                        q_text = p.split(q_marker, 1)[1].strip() + " "
-                cleaned.append(f"Q: {q_text}A: {a_text}")
+                        raw = p.split(q_marker, 1)[1]
+                        # Strip chat template tokens (<...>) and trailing \n
+                        import re
+                        raw = re.sub(r'<[^>]*>', '', raw).strip()
+                        # Stop at first newline (template boundary)
+                        raw = raw.split('\n')[0].strip()
+                        q_text = raw + " "
+                q_tokens = tok.encode(f"Q: {q_text}", add_special_tokens=False)
+                a_tokens = tok.encode(f"A: {a_text}", add_special_tokens=False)
+                all_ids.append(q_tokens + [bos_id] + a_tokens)
+                all_masks.append([0] * len(q_tokens) + [0] + [1] * len(a_tokens))
             else:
-                s = s.replace("Waypoints:", "").strip()
-                cleaned.append(s if s else "")
-        if not any(cleaned):
+                # Commentary mode: [BOS, text]
+                text = s.replace("Waypoints:", "").strip()
+                if text:
+                    t_tokens = tok.encode(text, add_special_tokens=False)
+                    all_ids.append([bos_id] + t_tokens)
+                    all_masks.append([1] + [1] * len(t_tokens))
+                else:
+                    all_ids.append([bos_id])
+                    all_masks.append([0])
+
+        if not any(ids for ids in all_ids):
             return None, None
 
-        tok = self.lang_llm.tokenizer
-        out = tok(
-            cleaned,
-            return_tensors="pt",
-            padding=True,
-            truncation=True,
-            max_length=200,
-            add_special_tokens=False,
-        )
-        bos = torch.full((out['input_ids'].size(0), 1), tok.bos_token_id, dtype=out['input_ids'].dtype)
-        input_ids = torch.cat([bos, out['input_ids']], dim=1)
-        attn_mask = torch.cat([torch.ones(bos.size(0), 1, dtype=out['attention_mask'].dtype), out['attention_mask']], dim=1)
-        return input_ids.to(self.device), attn_mask.to(self.device)
+        max_len = max(len(ids) for ids in all_ids)
+        B = len(all_ids)
+        input_ids = torch.full((B, max_len), pad_id, dtype=torch.long)
+        loss_mask = torch.zeros(B, max_len, dtype=torch.float)
+
+        for b, (ids, m) in enumerate(zip(all_ids, all_masks)):
+            L = len(ids)
+            input_ids[b, :L] = torch.tensor(ids, dtype=torch.long)
+            loss_mask[b, :L] = torch.tensor(m, dtype=torch.float)
+
+        return input_ids.to(self.device), loss_mask.to(self.device)
 
     def _make_student_input(self, teacher_batch: TeacherDrivingExample):
         """Convert teacher batch to StudentDrivingInput (same as DistillDrivingModel)."""
@@ -507,38 +566,41 @@ class LanguageDistillModel(pl.LightningModule):
                     if not t_answer_list:
                         t_answer_list = None
 
-                # Per-sample alignment: student's m tokens determine the boundary.
-                #   teacher answer: [im_start, ass, \n, t1...t_k, Waypoints, im_end, ...]
-                #   student:        [BOS, t1...t_k]
-                #   → teacher[assistant_prefix : + k-1] ↔ student[1 : k]
+                # Per-sample alignment for KL.
+                #   Student mask marks A positions (1=valid, 0=Q/BOS/padding).
+                #   Student logits from first mask=1 position predict A tokens.
+                #   Teacher logits from t_pre predict A content tokens.
+                #   → s_log[start:] ↔ t_log[t_pre:]
                 if t_answer_list is not None and t_answer_list[0].size(1) == lang_logits.size(2):
                     t_pre = 3  # <|im_start|>assistant\n
                     all_kl, all_valid = [], []
                     for b in range(len(t_answer_list)):
-                        # m = number of student commentary tokens (from mask, excl BOS)
                         m_stu = int(mask[b].sum().item())
+                        if m_stu == 0:
+                            continue
                         t_len = t_answer_list[b].size(0)
-                        na = min(lang_logits.size(1) - 1, m_stu - 2, t_len - t_pre)
+                        # First valid student logit position (where mask==1)
+                        s_start = mask[b].nonzero(as_tuple=True)[0][0].item()
+                        na = min(lang_logits.size(1) - s_start, m_stu, t_len - t_pre)
                         if _ss <= 2:
-                            # Teacher's actual input tokens (full chat template)
                             t_phrase_ids = teacher_batch.driving_input.prompt.phrase_ids[b]
-                            # Answer positions from unshifted loss_mask
                             a_pos = loss_mask[b].nonzero(as_tuple=True)[0]
-                            # Extract answer tokens and strip prefix
-                            t_answer_tokens = t_phrase_ids[a_pos]  # actual teacher answer tokens
+                            t_answer_tokens = t_phrase_ids[a_pos]
                             t_commentary = t_answer_tokens[t_pre:t_pre + na]
-                            s_commentary = student_label.language_tokens[b, 1:1 + na]  # student
+                            # Student tokens: skip Q prefix, match at first valid position
+                            s_full_tokens = student_label.language_tokens[b]
+                            s_commentary = s_full_tokens[s_start + 1:s_start + 1 + na]
                             match_n = (t_commentary == s_commentary).sum().item()
                             t_txt = self.lang_llm.tokenizer.decode(t_commentary, skip_special_tokens=True)
                             s_txt = self.lang_llm.tokenizer.decode(s_commentary, skip_special_tokens=True)
-                            print(f"[step={_ss}][b={b}] match={match_n}/{na} "
+                            print(f"[step={_ss}][b={b}] s_start={s_start} match={match_n}/{na} "
                                   f"tea_ids(0)={t_commentary[0].item()} stu_ids(0)={s_commentary[0].item()}")
                             print(f"[step={_ss}][b={b}] tea: {t_txt[:100]}")
                             print(f"[step={_ss}][b={b}] stu: {s_txt[:100]}")
                         if na > 0:
-                            m_valid = mask[b, 1:1 + na].float()
+                            m_valid = mask[b, s_start:s_start + na].float()
                             t_log = t_answer_list[b][t_pre:t_pre + na]
-                            s_log = lang_logits[b, 1:1 + na]
+                            s_log = lang_logits[b, s_start:s_start + na]
                             if m_valid.sum() > 0:
                                 kl_per = F.kl_div(
                                     F.log_softmax(s_log / self.kl_temperature, dim=-1),
