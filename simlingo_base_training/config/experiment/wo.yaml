@@ -110,7 +110,7 @@ model:
   teacher_ckpt: "/u/zhua/simlingo/model/simlingo/checkpoints/epoch=013.ckpt"
 
   # ---- Stage 2 pretrained weights (optional) ----
-  stage2_ckpt: "/projects/bgpb/zhua/stu_ckpt/epoch=015.ckpt"
+  stage2_ckpt: ""
 
   # ---- Stage 2: only language loss ----
   distill_gt_w: 0.0

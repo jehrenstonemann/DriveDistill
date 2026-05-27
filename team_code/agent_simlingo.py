@@ -685,6 +685,10 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
         pred_speed_wps = pred_speed_wps.float() if pred_speed_wps is not None else None
         pred_route = pred_route.float() if pred_route is not None else None
 
+        if language is not None and language[0]:
+            n_tokens = len(self.tokenizer.encode(language[0]))
+            print(f"[step={self.step}] CoT tokens={n_tokens}", flush=True)
+
         # prepare velocity input
         gt_velocity = tick_data['speed']
 
@@ -864,7 +868,7 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
 
         del self.model
         del self.config
-        if self.cfg.data_module.encoder == 'llavanext':
+        if hasattr(self, "processor"):
             del self.processor
 
 

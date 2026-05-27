@@ -1,6 +1,6 @@
 #!/bin/bash
 
-ROUTE_XML="${1:-/u/zhua/simlingo/leaderboard/data/bench2drive_split/bench2drive_147.xml}"
+ROUTE_XML="${1:-/u/zhua/simlingo/leaderboard/data/bench2drive_split/bench2drive_208.xml}"
 ROUTE_XML="$(realpath "$ROUTE_XML")"
 
 cd /u/zhua/simlingo
