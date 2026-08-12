@@ -1,4 +1,4 @@
-"""Profile token generation speed — x-small model, KV cache, Flash Attention."""
+"""Profile token generation speed — x-small-qwen model, KV cache, Flash Attention."""
 import sys
 from pathlib import Path
 _repo = Path(__file__).resolve().parent.parent
@@ -21,7 +21,7 @@ def build_xsmall_model(device="cuda"):
     from transformers import LlamaConfig, LlamaModel, AutoTokenizer
     from simlingo_base_training.models.language_model.llama import CONFIGS
 
-    config_overrides = CONFIGS["x-small"].copy()
+    config_overrides = CONFIGS["x-small-qwen"].copy()
     config_overrides["_attn_implementation"] = "sdpa"
     configuration = LlamaConfig(**config_overrides)
     inner = LlamaModel(configuration)
@@ -31,11 +31,17 @@ def build_xsmall_model(device="cuda"):
             super().__init__()
             self.model = inner
             self.hidden_size = inner.config.hidden_size
-            self.tokenizer = AutoTokenizer.from_pretrained("NousResearch/Llama-2-7b-hf")
+            self.tokenizer = AutoTokenizer.from_pretrained(
+                "OpenGVLab/InternVL2-1B", trust_remote_code=True
+            )
+            if self.tokenizer.bos_token is None:
+                self.tokenizer.bos_token = '<|im_start|>'
+                self.tokenizer.bos_token_id = self.tokenizer.convert_tokens_to_ids('<|im_start|>')
             if self.tokenizer.pad_token is None:
                 self.tokenizer.pad_token = self.tokenizer.eos_token
             self.vocab_size = inner.config.vocab_size
             self.lm_head = nn.Linear(self.hidden_size, self.vocab_size, bias=False)
+            self.lm_head.weight = inner.embed_tokens.weight
 
         @property
         def dtype(self):
@@ -96,12 +102,12 @@ def main():
     total_params = sum(p.numel() for p in model.parameters()) / 1e6
     print(f"Model: {total_params:.1f}M params, fp16")
 
-    B, prefix_len = 1, 300
+    B, prefix_len = 1, 80
     bos_id = model.tokenizer.bos_token_id or 0
     eos_id = model.tokenizer.eos_token_id
 
     prefix = torch.randn(B, prefix_len, model.hidden_size, device=device, dtype=torch.float16)
-    bos = model.model.embed_tokens(torch.tensor([[bos_id]], device=device))
+    bos = model.model.embed_tokens(torch.tensor([[bos_id]] * B, device=device))
     inp = torch.cat([prefix, bos], dim=1)
 
     print("Warmup...")

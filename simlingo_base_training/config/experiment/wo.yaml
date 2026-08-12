@@ -44,7 +44,7 @@ data_module:
     hist_len: 1
     cut_bottom_quarter: True
     use_commentary: True
-    use_qa: True
+    use_qa: False
     commentary_root: "/tmp/vqa"
     vqa_root: "/tmp/vqa"
     qa_augmentation: False
@@ -109,8 +109,14 @@ model:
   kl_loss_weight: 0.8
   teacher_ckpt: "/u/zhua/simlingo/model/simlingo/checkpoints/epoch=013.ckpt"
 
+  # ---- On-policy KL distillation (student rollout → teacher scores) ----
+  on_policy_kl: True
+  on_policy_kl_temperature: 1.0
+  on_policy_kl_weight: 0.5
+  on_policy_max_new_tokens: 20
+
   # ---- Stage 2 pretrained weights (optional) ----
-  stage2_ckpt: ""
+  stage2_ckpt: "/work/hdd/bgpb/zhua/lang_distill/outputs/2026_05_23_06_13_07_distill_language/checkpoints/epoch=007.ckpt"
 
   # ---- Stage 2: only language loss ----
   distill_gt_w: 0.0
@@ -120,7 +126,7 @@ model:
 
 max_epochs: 30
 seed: 42
-gpus: 1
+gpus: 2
 val_every_n_epochs: 2
 name: distill_language
 enable_wandb: true

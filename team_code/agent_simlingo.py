@@ -58,7 +58,7 @@ def get_entry_point():
     return 'LingoAgent'
 
 
-DEBUG = False # saves images during evaluation
+DEBUG = os.environ.get("SIMLINGO_DEBUG", "1") == "1"
 HD_VIZ = False
 USE_UKF = True
 
@@ -764,7 +764,7 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
                         draw.text((10, y_start + y_dist*(idx)), line, font=font, fill=(255, 255, 255, 255))
 
             # save
-            image.save(f"{self.save_path_img}/{self.step}.png")
+            image.save(f"{self.save_path_img}/frame_{self.step:06d}.png")
             
         steer, throttle, brake = self.control_pid(pred_route, gt_velocity, pred_speed_wps)
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 
-ROUTE_XML="${1:-/u/zhua/simlingo/leaderboard/data/bench2drive_split/bench2drive_208.xml}"
+ROUTE_XML="${1:-/u/zhua/simlingo/leaderboard/data/bench2drive_split/bench2drive_121.xml}"
 ROUTE_XML="$(realpath "$ROUTE_XML")"
 
 cd /u/zhua/simlingo
@@ -10,12 +10,19 @@ conda activate /u/zhua/simlingo/venv/
 set -euo pipefail
 
 REPO_ROOT="${REPO_ROOT:-/u/zhua/simlingo}"
+DATA_ROOT="${DATA_ROOT:-/work/hdd/bgpb/zhua/carlaout/crash}"  # 所有输出数据的根目录
 CKPT="${CKPT:-/projects/bgpb/zhua/stu_ckpt/epoch=015.ckpt}"
 CARLA_ROOT="${CARLA_ROOT:-/projects/bgpb/zhua/software/carla0915}"
 AGENT="${AGENT:-${REPO_ROOT}/team_code/agent_simlingo_student.py}"
 SEED="${SEED:-1}"
 PORT="${PORT:-2000}"
 TM_PORT="${TM_PORT:-8000}"
+ENABLE_RECORD="${ENABLE_RECORD:-1}"   # CARLA 录像 + event_log.json
+ENABLE_DUMP="${ENABLE_DUMP:-1}"       # ring buffer 碰撞/压线/闯红灯 落盘
+ENABLE_DEBUG="${ENABLE_DEBUG:-1}"     # 每 5 帧保存 debug 图片
+
+export SIMLINGO_ENABLE_EVENT_DUMP="${ENABLE_DUMP}"
+export SIMLINGO_DEBUG="${ENABLE_DEBUG}"
 
 # 从 XML 文件名提取 route_id
 fname=$(basename "$ROUTE_XML")
@@ -23,7 +30,7 @@ base="${fname%.xml}"
 suffix="${base##*_}"
 RID=$(printf '%03d' "$((10#${suffix}))")
 
-OUT_ROOT="${OUT_ROOT:-${REPO_ROOT}/eval_results/crash/${RID}}"
+OUT_ROOT="${DATA_ROOT}/${RID}"
 
 if [[ ! -e "${CKPT}" ]]; then
   echo "找不到 checkpoint 路径: ${CKPT}" >&2
@@ -58,7 +65,13 @@ echo "SAVE_PATH=${SAVE_PATH}"
 echo "CKPT=${CKPT}"
 echo "AGENT=${AGENT}"
 echo "PORT=${PORT}  TM_PORT=${TM_PORT}"
+echo "ENABLE_RECORD=${ENABLE_RECORD}  ENABLE_DUMP=${ENABLE_DUMP}"
 echo "=========================================="
+
+RECORD_FLAG=""
+if [[ "${ENABLE_RECORD}" == "1" ]]; then
+  RECORD_FLAG="--record=${OUT_ROOT}/viz/${RID}"
+fi
 
 pkill -9 -f "leaderboard_evaluator.*--port=${PORT}" 2>/dev/null || true
 pkill -9 -f "CarlaUE4.*-carla-rpc-port=${PORT}" 2>/dev/null || true
@@ -77,6 +90,7 @@ timeout 3600 python3 -u "${EVAL_PY}" \
   --traffic-manager-seed="${SEED}" \
   --port="${PORT}" \
   --traffic-manager-port="${TM_PORT}" \
+  ${RECORD_FLAG} \
   > >(tee "${OUT_ROOT}/out/${RID}_out.log") 2> >(tee "${OUT_ROOT}/err/${RID}_err.log" >&2)
 
 RC=$?

@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import hydra
 import numpy as np
 import torch
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 from hydra import compose, initialize_config_dir
 from omegaconf import OmegaConf, open_dict
 
@@ -19,8 +19,9 @@ from team_code.simlingo_utils import project_points, get_camera_intrinsics, get_
 
 # ---- 硬编码配置，按需修改 ----
 STAGE2_CKPT = os.environ.get("STAGE2_CKPT", "/work/hdd/bgpb/zhua/lang_distill/outputs/2026_05_23_06_13_07_distill_language/checkpoints/epoch=007.ckpt")
+# STAGE2_CKPT = os.environ.get("STAGE2_CKPT", "/work/hdd/bgpb/zhua/lang_distill/outputs/2026_05_27_06_06_32_distill_language/checkpoints/epoch=001.ckpt")
 STAGE1_CKPT = os.environ.get("STAGE1_CKPT", "/work/hdd/bgpb/zhua/stu_ckpt")                 # 留空用 config 里的默认值
-CRASH_DUMP = os.environ.get("CRASH_DUMP", "/u/zhua/simlingo/eval_results/crash/117/viz/117RouteScenario_17563_rep0_Town12_SequentialLaneChange_1_12_05_25_14_34_42/collision_dump/lane_invasion_step210_20260525_143609.pt")                   # crash dump .pt 路径
+CRASH_DUMP = os.environ.get("CRASH_DUMP", "/work/hdd/bgpb/zhua/carlaout/crash/144/viz/144RouteScenario_24098_rep0_Town12_InterurbanActorFlow_1_6_05_27_15_00_33/collision_dump/lane_invasion_step279_20260527_150218.pt")                   # crash dump .pt 路径
 MAX_NEW_TOKENS = int(os.environ.get("MAX_NEW_TOKENS", "30"))
 DEVICE = os.environ.get("DEVICE", "cuda")
 
@@ -209,13 +210,15 @@ def main():
         lang_text = texts[0]
 
         # 文本换行
-        char_w = 14  # 粗略估计每字符像素宽度
-        max_chars = W // char_w
+        font = ImageFont.truetype("/u/zhua/simlingo/venv/lib/python3.8/site-packages/imgaug/DejaVuSans.ttf", 18)
+        line_h = 24
+        char_w = font.getlength("A")  # 单字符像素宽度
+        max_chars = int(W / char_w)
         wrapped = textwrap.wrap(lang_text, width=max_chars)
 
         # 信息面板
         panel_lines = [f"Speed: {speed:.1f} m/s  |  Step: {step}"] + wrapped
-        panel_h = 20 + len(panel_lines) * 22
+        panel_h = 16 + len(panel_lines) * line_h
 
         # 拼图：原图 + 下方黑色面板
         canvas = Image.new("RGB", (W, H_crop + panel_h), (30, 30, 30))
@@ -231,10 +234,10 @@ def main():
                 draw.ellipse((pt[0]-2, pt[1]-2, pt[0]+2, pt[1]+2), fill=(0, 255, 0))
 
         # 写 panel 文字
-        y = H_crop + 10
+        y = H_crop + 8
         for line in panel_lines:
-            draw.text((10, y), line, fill=(220, 220, 220))
-            y += 22
+            draw.text((10, y), line, fill=(220, 220, 220), font=font)
+            y += line_h
 
         canvas.save(img_file)
 

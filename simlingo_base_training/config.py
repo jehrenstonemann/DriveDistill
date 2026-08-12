@@ -99,10 +99,16 @@ class DistillLanguageModelConfig(DistillDrivingModelConfig):
     perceiver_num_queries: int = 64
     perceiver_num_layers: int = 1
 
-    # KL distillation
+    # KL distillation (teacher-forcing, with GT text alignment)
     use_kl_distill: bool = False
     kl_temperature: float = 1.0
     kl_loss_weight: float = 1.0
+
+    # On-policy KL distillation (student rollouts, no GT needed)
+    on_policy_kl: bool = False
+    on_policy_kl_temperature: float = 1.0
+    on_policy_kl_weight: float = 1.0
+    on_policy_max_new_tokens: int = 30
 
     # Override: Stage 2 does not need teacher model
     teacher_ckpt: str = ""
@@ -124,7 +130,7 @@ class DistillLanguageModelConfig(DistillDrivingModelConfig):
 class DrivingDataModuleConfig:
     batch_size: int = 16
     num_workers: int = 10
-    data_path: str = "database/simlingo"
+    data_path: Any = "database/simlingo"
     bucket_path: str = "database/bucketsv2_simlingo"
     encoder: str = "llavanext" # "resnet"
     train_partitions: Optional[Dict[str, float]] = None

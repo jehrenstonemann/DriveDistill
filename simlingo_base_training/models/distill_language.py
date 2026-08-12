@@ -73,6 +73,11 @@ class LanguageDistillModel(pl.LightningModule):
         use_kl_distill: bool = False,
         kl_temperature: float = 1.0,
         kl_loss_weight: float = 1.0,
+        # ---- On-policy KL distillation ----
+        on_policy_kl: bool = False,
+        on_policy_kl_temperature: float = 1.0,
+        on_policy_kl_weight: float = 1.0,
+        on_policy_max_new_tokens: int = 30,
         # ---- distillation weights (all 0 in Stage 2) ----
         distill_gt_w: float = 0.0,
         distill_vision_w: float = 0.0,
@@ -150,6 +155,21 @@ class LanguageDistillModel(pl.LightningModule):
             self.teacher = teacher
         else:
             self.teacher = None
+
+        # ------------------------------------------------------------------ #
+        # 6b. On-policy KL distillation (optional)
+        # ------------------------------------------------------------------ #
+        self.on_policy_kl = on_policy_kl
+        self.on_policy_kl_temperature = on_policy_kl_temperature
+        self.on_policy_kl_weight = on_policy_kl_weight
+        self.on_policy_max_new_tokens = on_policy_max_new_tokens
+        if on_policy_kl and self.teacher is None:
+            assert teacher_ckpt, "teacher_ckpt required for on-policy KL"
+            teacher = self._load_teacher(teacher_ckpt)
+            teacher.eval()
+            for p in teacher.parameters():
+                p.requires_grad = False
+            self.teacher = teacher
 
         # ------------------------------------------------------------------ #
         # 7. Stage 2 checkpoint (optional weights-only init)
@@ -294,11 +314,34 @@ class LanguageDistillModel(pl.LightningModule):
         if any(k.startswith("module.") for k in state_dict):
             state_dict = {k[len("module."):]: v for k, v in state_dict.items()}
 
-        missing, unexpected = self.load_state_dict(state_dict, strict=False)
+        # When lang_llm uses LoRA, the base model weights are wrapped by PeftModel.
+        # Stage 2 checkpoints saved without LoRA have keys like:
+        #   lang_llm.model.layers.0.xxx
+        # But the PeftModel expects them under:
+        #   lang_llm.model.base_model.model.layers.0.xxx
+        # Remap and load into the base model directly.
+        from peft import PeftModel
+        if isinstance(self.lang_llm.model, PeftModel):
+            base_model = self.lang_llm.model.base_model.model
+            ckpt_prefix = "lang_llm.model."
+            base_sd = {}
+            for k, v in state_dict.items():
+                if k.startswith(ckpt_prefix):
+                    base_sd[k[len(ckpt_prefix):]] = v
+            missing, unexpected = base_model.load_state_dict(base_sd, strict=False)
+            if missing:
+                print(f"[LanguageDistill] Stage2 base_model missing keys ({len(missing)}): {missing[:5]} ...")
+            if unexpected:
+                print(f"[LanguageDistill] Stage2 base_model unexpected keys ({len(unexpected)}): {unexpected[:5]} ...")
+            # Load remaining weights (proj, perceiver, lm_head) via the full model
+            remaining_sd = {k: v for k, v in state_dict.items() if not k.startswith(ckpt_prefix)}
+            missing, unexpected = self.load_state_dict(remaining_sd, strict=False)
+        else:
+            missing, unexpected = self.load_state_dict(state_dict, strict=False)
         if missing:
-            print(f"[LanguageDistill] Stage2 missing keys ({len(missing)}): {missing[:5]} …")
+            print(f"[LanguageDistill] Stage2 missing keys ({len(missing)}): {missing[:5]} ...")
         if unexpected:
-            print(f"[LanguageDistill] Stage2 unexpected keys ({len(unexpected)}): {unexpected[:5]} …")
+            print(f"[LanguageDistill] Stage2 unexpected keys ({len(unexpected)}): {unexpected[:5]} ...")
         print(f"\033[92m[LanguageDistill] Stage2 weights loaded from: {ckpt_path}\033[0m")
 
     # ------------------------------------------------------------------ #
@@ -455,6 +498,191 @@ class LanguageDistillModel(pl.LightningModule):
     # ------------------------------------------------------------------ #
 
     def forward_loss(self, teacher_batch: TeacherDrivingExample) -> TrainingOutput:
+        # Always compute GT CE loss (teacher-forcing) as anchor
+        output = self._teacher_forcing_forward_loss(teacher_batch)
+        if self.on_policy_kl:
+            op_output = self._on_policy_forward_loss(teacher_batch)
+            output = TrainingOutput(
+                loss=output.loss + op_output.loss,
+                loss_values={**output.loss_values, **op_output.loss_values},
+                loss_counts={**output.loss_counts, **op_output.loss_counts},
+                loss_averages={**output.loss_averages, **op_output.loss_averages},
+            )
+        return output
+
+    def _on_policy_forward_loss(self, teacher_batch: TeacherDrivingExample) -> TrainingOutput:
+        B = teacher_batch.driving_input.camera_images.size(0)
+        device = next(self.lang_llm.parameters()).device
+        _dtype = next(self.lang_llm.parameters()).dtype
+        t_total = time.perf_counter()
+
+        # ---- 1. [no_grad] frozen student features ----
+        with torch.no_grad():
+            student_example = self._make_student_input(teacher_batch)
+            s_img = student_example.driving_input.camera_images
+            s_vis_raw, _ = self.student.vision_model.forward(s_img, image_sizes=None)
+            s_vis = self.student.language_projection(s_vis_raw)
+            if self.perceiver is not None:
+                s_vis = self.perceiver(s_vis)
+            fixed_embeds, _ = self.student.get_fixed_input_embeds(
+                student_example.driving_input, vision_embeds=s_vis)
+            adaptor_dict = self.student.adaptors(student_example)
+            adaptor_feats = self.student.forward_model(
+                student_example.driving_input, adaptor_dict["inputs"], vis_emb=s_vis)
+
+        vis_proj = self.vis_proj_to_lang(fixed_embeds.detach().to(_dtype))
+        adp_proj = self.adp_proj_to_lang(adaptor_feats.detach().to(_dtype))
+        prefix = torch.cat([vis_proj, adp_proj], dim=1)
+
+        # ---- 2. [no_grad] greedy generate rollout ----
+        tok = self.lang_llm.tokenizer
+        bos_id = tok.bos_token_id
+        eos_id = tok.eos_token_id or 0
+        bos_embed = self.lang_llm.model.embed_tokens(
+            torch.tensor([[bos_id]], device=device)).expand(B, 1, -1).to(_dtype)
+
+        with torch.no_grad():
+            gen_ids, _ = self.lang_llm.greedy_sample(
+                torch.cat([prefix, bos_embed], dim=1),
+                eos_token_id=eos_id,
+                max_new_tokens=self.on_policy_max_new_tokens,
+            )
+
+        valid_mask = (gen_ids != eos_id) & (gen_ids != (tok.pad_token_id or 0))
+        if valid_mask.sum() == 0:
+            loss = torch.tensor(0.0, device=device, dtype=_dtype)
+            ones = lambda v: torch.ones(1, dtype=torch.long, device=v.device)
+            return TrainingOutput(loss=loss, loss_values={"on_policy_kl_loss": loss.unsqueeze(0)},
+                                  loss_counts={"on_policy_kl_loss": ones(loss)},
+                                  loss_averages={"on_policy_kl": loss.detach()})
+
+        gen_texts = tok.batch_decode(gen_ids, skip_special_tokens=True)
+        gen_texts = [t.split('<|im_end|>')[0].strip() for t in gen_texts]
+
+        # ---- 3. Construct modified teacher prompts ----
+        q_prompts = teacher_batch.driving_input.prompt_inference.language_string
+        tea_tok = self.teacher.tokenizer
+
+        new_prompts = []
+        for i in range(B):
+            q = q_prompts[i] if q_prompts and i < len(q_prompts) else ""
+            new_prompts.append(q + gen_texts[i] + " Waypoints:<|im_end|>\n")
+
+        tea_enc = tea_tok(new_prompts, padding=True, return_tensors="pt", add_special_tokens=False)
+        tea_ids = tea_enc["input_ids"].to(device)
+        tea_valid = tea_enc.get("attention_mask",
+            (tea_ids != (tea_tok.pad_token_id or 0))).to(device)
+
+        # Re-tokenize rollout text alone to get per-sample rollout lengths
+        rollout_enc = tea_tok(gen_texts, padding=True, return_tensors="pt", add_special_tokens=False)
+        rollout_lens = rollout_enc["attention_mask"].sum(dim=1).to(device)  # [B]
+
+        # Find assistant answer start positions in tea_ids
+        asst_str = '<|im_start|>assistant\n'
+        asst_tok_ids = tea_tok(asst_str, add_special_tokens=False)["input_ids"]
+        asst_len = len(asst_tok_ids)
+        asst_tok_tensor = torch.tensor(asst_tok_ids, device=device)
+        answer_start = torch.zeros(B, dtype=torch.long, device=device)
+        for b in range(B):
+            seq = tea_ids[b]
+            for pos in range(seq.size(0) - asst_len + 1):
+                if (seq[pos:pos + asst_len] == asst_tok_tensor).all():
+                    answer_start[b] = pos + asst_len
+                    break
+
+        # Build loss_masking: True only for rollout tokens
+        loss_masking = torch.zeros_like(tea_ids, dtype=torch.bool, device=device)
+        for b in range(B):
+            start = answer_start[b]
+            end = min(start + rollout_lens[b], tea_valid[b].sum().item())
+            if end > start:
+                loss_masking[b, start:end] = True
+
+        # ---- 4. [no_grad] teacher forward with modified prompt ----
+        from simlingo_training.utils.custom_types import LanguageLabel, DrivingInput
+        modified_prompt = LanguageLabel(
+            phrase_ids=tea_ids,
+            phrase_valid=tea_valid.bool(),
+            phrase_mask=tea_valid.bool(),
+            placeholder_values=teacher_batch.driving_input.prompt.placeholder_values,
+            language_string=new_prompts,
+            loss_masking=loss_masking,
+        )
+        modified_di = DrivingInput(
+            camera_images=teacher_batch.driving_input.camera_images,
+            image_sizes=teacher_batch.driving_input.image_sizes,
+            camera_intrinsics=teacher_batch.driving_input.camera_intrinsics,
+            camera_extrinsics=teacher_batch.driving_input.camera_extrinsics,
+            vehicle_speed=teacher_batch.driving_input.vehicle_speed,
+            target_point=teacher_batch.driving_input.target_point,
+            prompt=modified_prompt,
+            prompt_inference=teacher_batch.driving_input.prompt_inference,
+        )
+
+        with torch.no_grad():
+            t_adaptor_dict = self.teacher.adaptors(modified_di, inference=False)
+            _, t_logits, _ = self.teacher.forward_model_with_vis(modified_di, t_adaptor_dict)
+
+        n_driving = sum(self.teacher.adaptors.driving.sizes.values())
+        t_lang_logits = t_logits[:, :-n_driving, :]  # [B, L_lang, V]
+        tea_kl_mask = loss_masking[:, 1:]  # shift for next-token prediction
+
+        # ---- 5. [with grad] student re-forward with rollout tokens ----
+        gen_embeds = self.lang_llm.model.embed_tokens(gen_ids).to(_dtype)
+        stu_input = torch.cat([prefix, bos_embed, gen_embeds], dim=1)
+        _, stu_full_logits = self.lang_llm.forward_with_logits(stu_input)
+        L_gen = gen_ids.size(1)
+        stu_rollout_logits = stu_full_logits[:, -(L_gen + 1):-1, :]  # [B, L_gen, V]
+
+        # ---- 6. Per-sample align and compute KL ----
+        tea_list, stu_list, mask_list = [], [], []
+        for b in range(B):
+            L = min(L_gen, int(rollout_lens[b].item()))
+            if L == 0:
+                continue
+            t_start = int(answer_start[b].item()) - 1
+            if t_start < 0 or t_start + L > t_lang_logits.size(1):
+                continue
+            tea_positions = tea_kl_mask[b, t_start:t_start + L]
+            stu_positions = valid_mask[b, :L]
+            combined = stu_positions & tea_positions
+            if combined.sum() == 0:
+                continue
+            tea_list.append(t_lang_logits[b, t_start:t_start + L][combined])
+            stu_list.append(stu_rollout_logits[b, :L][combined])
+            mask_list.append(combined[combined].float())
+
+        if not tea_list:
+            kl_loss = torch.tensor(0.0, device=device, dtype=_dtype)
+        else:
+            tea_cat = torch.cat(tea_list, dim=0).unsqueeze(0)
+            stu_cat = torch.cat(stu_list, dim=0).unsqueeze(0)
+            mask_cat = torch.cat(mask_list, dim=0).unsqueeze(0)
+            kl_loss = self._kl_loss(stu_cat, tea_cat, mask_cat, self.on_policy_kl_temperature)
+
+        total_loss = self.on_policy_kl_weight * kl_loss
+
+        # ---- 7. Logging ----
+        if self.global_step % 50 == 0 or self.global_step <= 5:
+            dt = time.perf_counter() - t_total
+            avg_len = rollout_lens.float().mean().item()
+            sample = tok.decode(gen_ids[0, :int(valid_mask[0].sum().item())],
+                                skip_special_tokens=True) if valid_mask[0].sum() > 0 else "<empty>"
+            print(f"[step={self.global_step}] on-policy kl={kl_loss.item():.4f}  "
+                  f"avg_len={avg_len:.1f}  time={dt*1000:.0f}ms")
+            print(f"[step={self.global_step}] rollout[0]: {sample[:120]}")
+
+        ones = lambda v: torch.ones(1, dtype=torch.long, device=v.device)
+        combined_loss = {"on_policy_kl_loss": (kl_loss.unsqueeze(0), ones(kl_loss))}
+        base = summarise_losses(combined_loss)
+        return TrainingOutput(
+            loss=total_loss,
+            loss_values=base.loss_values,
+            loss_counts=base.loss_counts,
+            loss_averages={**base.loss_averages, "on_policy_kl": kl_loss.detach()},
+        )
+
+    def _teacher_forcing_forward_loss(self, teacher_batch: TeacherDrivingExample) -> TrainingOutput:
         device = next(self.lang_llm.parameters()).device
         t_total = time.perf_counter()
 

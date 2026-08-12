@@ -134,6 +134,32 @@ class Llama(nn.Module):
 
         return outputs
 
+    def forward_with_logits(self,
+        embeddings: Tensor,
+        attention_mask: Tensor = None,
+    ):
+        """Returns (hidden_states, logits). logits = lm_head(hidden)."""
+        outputs = self.model(
+            inputs_embeds=embeddings,
+            attention_mask=attention_mask,
+            output_hidden_states=True,
+            return_dict=True,
+        )
+        hidden = outputs.hidden_states[-1]
+        logits = self.lm_head(hidden)
+        return hidden, logits
+
+    def forward_with_cache(self, embeddings, past_key_values=None):
+        """Forward that returns (hidden_states_last_layer, past_key_values)."""
+        outputs = self.model(
+            inputs_embeds=embeddings,
+            past_key_values=past_key_values,
+            use_cache=True,
+            output_hidden_states=True,
+            return_dict=True
+        )
+        return outputs.hidden_states[-1], outputs.past_key_values
+
     def sample_categorical(
         self,
         logits: Tensor,
@@ -200,19 +226,16 @@ class Llama(nn.Module):
         if eos_token_id is not None:
             sampled_tokens.fill_(eos_token_id)
 
+        # Step 0: first forward on the full prefix, get KV cache
+        hidden0, past_key_values = self.forward_with_cache(embeddings=input_embeds)
+        last_hidden_state = hidden0[:, -1]
+
         incomplete_seq_mask = torch.ones(input_embeds.size(0), dtype=torch.bool, device=input_embeds.device)
         for i in range(max_new_tokens):
-            outputs = self.forward(embeddings=input_embeds)
-            last_hidden_state = outputs[:, -1]
-
             logits = F.linear(last_hidden_state, logit_matrix)
             next_token = self.sample_categorical(
                 logits, temperature=temperature, top_k=top_k, top_p=top_p, restrict_tokens=restrict_tokens
             )
-            x = F.embedding(next_token.unsqueeze(1), input_embed_matrix)
-
-            input_embeds = torch.cat([input_embeds, x], dim=1)
-
             sampled_tokens[incomplete_seq_mask, i] = next_token[incomplete_seq_mask]
 
             if eos_token_id is not None:
@@ -220,6 +243,11 @@ class Llama(nn.Module):
                 if not incomplete_seq_mask.any():
                     sampled_tokens = sampled_tokens[:, : i + 1]
                     break
+
+            # Step i+1: forward only the new token with KV cache
+            x = F.embedding(next_token.unsqueeze(1), input_embed_matrix)
+            hidden, past_key_values = self.forward_with_cache(embeddings=x, past_key_values=past_key_values)
+            last_hidden_state = hidden[:, -1]
 
         return sampled_tokens, input_embeds
 

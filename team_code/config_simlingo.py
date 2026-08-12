@@ -1,3 +1,6 @@
+import os
+
+
 class GlobalConfig:
     def __init__(self):
         """ base architecture configurations """
@@ -7,6 +10,7 @@ class GlobalConfig:
         self.eval_route_as = 'target_point' # "target_point" or "target_point_command" "command", -1 -> use from model config
         # if target_point_command (trained on both we eval with targetpoint)
         self.use_cot = True
+        self.enable_event_dump = os.environ.get("SIMLINGO_ENABLE_EVENT_DUMP", "1") == "1"
 
         self.carla_frame_rate = 1.0 / 20.0  # CARLA frame rate in milliseconds
         self.carla_fps = 20  # Simulator Frames per second

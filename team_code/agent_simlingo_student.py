@@ -42,8 +42,8 @@ except ImportError:
     get_fp32_state_dict_from_zero_checkpoint = None
 
 
-DEBUG = False
-HD_VIZ = False
+DEBUG = os.environ.get("SIMLINGO_DEBUG", "0") == "1"
+HD_VIZ = os.environ.get("SIMLINGO_HD_VIZ", "0") == "1"
 USE_UKF = True
 
 
@@ -241,11 +241,12 @@ class SimlingoStudentAgent(LingoAgent):
             self.filter_initialized = False
         self.state_log = deque(maxlen=max((self.lidar_seq_len * self.data_save_freq), 2))
 
-        self.collision_buffer = deque(maxlen=200)  # 10s * 20fps
-        self._dump_trigger = None  # "collision" / "lane_invasion" / "red_light"
-        self._collision_sensor = None
-        self._lane_invasion_sensor = None
-        self._near_red_light = False
+        if self.config.enable_event_dump:
+            self.collision_buffer = deque(maxlen=200)  # 10s * 20fps
+            self._dump_trigger = None  # "collision" / "lane_invasion" / "red_light"
+            self._collision_sensor = None
+            self._lane_invasion_sensor = None
+            self._near_red_light = False
 
         save_root = os.environ.get("SAVE_PATH") or ""
         self.save_path = save_root + str(self.save_path_root)
@@ -396,17 +397,18 @@ class SimlingoStudentAgent(LingoAgent):
             "target_point": result["target_point"].to(_dt),
         }
 
-        self.collision_buffer.append({
-            "camera_images": rgb[0].copy(),
-            "vehicle_speed": speed,
-            "map_route": ego_target_point.copy(),
-            "target_point": ego_target_point.copy(),
-            "next_target_point": ego_next_target_point.copy(),
-            "step": self.step,
-        })
+        if self.config.enable_event_dump:
+            self.collision_buffer.append({
+                "camera_images": rgb[0].copy(),
+                "vehicle_speed": speed,
+                "map_route": ego_target_point.copy(),
+                "target_point": ego_target_point.copy(),
+                "next_target_point": ego_next_target_point.copy(),
+                "step": self.step,
+            })
 
-        if self._check_red_light():
-            self._dump_trigger = "red_light"
+            if self._check_red_light():
+                self._dump_trigger = "red_light"
 
         self.prompt_tp = prompt_tp
         self.prompt = prompt_tp
@@ -414,6 +416,8 @@ class SimlingoStudentAgent(LingoAgent):
 
     def _init(self):
         super()._init()
+        if not self.config.enable_event_dump:
+            return
         world = CarlaDataProvider.get_world()
         ego = CarlaDataProvider.get_hero_actor()
 
@@ -426,7 +430,8 @@ class SimlingoStudentAgent(LingoAgent):
         self._lane_invasion_sensor.listen(lambda event: self._on_dump_trigger("lane_invasion"))
 
     def _on_dump_trigger(self, reason):
-        self._dump_trigger = reason
+        if self.config.enable_event_dump:
+            self._dump_trigger = reason
 
     def _dump_event_buffer(self, reason):
         if not self.collision_buffer:
@@ -448,6 +453,8 @@ class SimlingoStudentAgent(LingoAgent):
         print(f"[EventDump] {reason} — saved {len(buffer_list)} frames to {save_file}")
 
     def _check_red_light(self):
+        if not self.config.enable_event_dump:
+            return False
         """检测是否闯了红灯，闯了返回 True。两段状态机：
         1. 靠近红灯停止线 → 记 _near_red_light
         2. 下一帧起，检查是否已越过停止线 → 闯红灯
@@ -541,7 +548,7 @@ class SimlingoStudentAgent(LingoAgent):
                 pred_speed_wps_img_coords = project_points(pred_speed_wps[0].detach().cpu().numpy(), camera_intrinsics, tvec=tvec, rvec=rvec)
                 for points_2d in pred_speed_wps_img_coords:
                     draw.ellipse((points_2d[0] - 2, points_2d[1] - 2, points_2d[0] + 2, points_2d[1] + 2), fill=(0, 255, 0, 255))
-            image.save(f"{self.save_path_img}/{self.step}.png")
+            image.save(f"{self.save_path_img}/frame_{self.step:06d}.png")
 
         steer, throttle, brake = self.control_pid(pred_route, gt_velocity, pred_speed_wps)
 
@@ -573,21 +580,22 @@ class SimlingoStudentAgent(LingoAgent):
             json.dump(self.metric_info, outfile, indent=4)
             outfile.close()
 
-        if self._dump_trigger is not None:
+        if self.config.enable_event_dump and self._dump_trigger is not None:
             self._dump_event_buffer(self._dump_trigger)
             self._dump_trigger = None
 
         return control
 
     def destroy(self, results=None):
-        if self._collision_sensor is not None:
-            self._collision_sensor.stop()
-            self._collision_sensor.destroy()
-            self._collision_sensor = None
-        if self._lane_invasion_sensor is not None:
-            self._lane_invasion_sensor.stop()
-            self._lane_invasion_sensor.destroy()
-            self._lane_invasion_sensor = None
+        if self.config.enable_event_dump:
+            if self._collision_sensor is not None:
+                self._collision_sensor.stop()
+                self._collision_sensor.destroy()
+                self._collision_sensor = None
+            if self._lane_invasion_sensor is not None:
+                self._lane_invasion_sensor.stop()
+                self._lane_invasion_sensor.destroy()
+                self._lane_invasion_sensor = None
         if getattr(self, "model", None) is not None:
             del self.model
         if getattr(self, "config", None) is not None:
