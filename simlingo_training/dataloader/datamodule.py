@@ -233,6 +233,7 @@ class DataModule(LightningDataModule):
         grid_nums = [self.NUM_IMAGE_PATCHES] # we split the front forward into two patches (1x2)
 
         image_ff_pixel, image_ff_sizes = None, None
+        image_ff_cropped_batched = None
         image_ff_org = torch.tensor(np.asarray([data[i].image_ff_org_size for i in range(BS)]))
             
         for idx, img_to_consider in enumerate(self.IMAGES_TO_CONSIDER):
@@ -261,6 +262,7 @@ class DataModule(LightningDataModule):
             images_pixel = images_pixel.view(BS, T, num_patches, C, new_height, new_width)
             
             if img_to_consider == 'image_ff':
+                image_ff_cropped_batched = images_batch_tensor.view(BS, T, C, H, W).contiguous()
                 image_ff_pixel = images_pixel
                 image_ff_sizes = image_sizes
             else:
@@ -333,6 +335,7 @@ class DataModule(LightningDataModule):
                 answer=answer_label,
                 image_ff_org=image_ff_org,
                 eval_infos=eval_infos,
+                image_ff_cropped=image_ff_cropped_batched,
             )
             
         return DrivingExample(

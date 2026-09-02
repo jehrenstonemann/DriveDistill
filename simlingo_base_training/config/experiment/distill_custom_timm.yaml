@@ -6,7 +6,7 @@
 #
 # DataModule : simlingo_training.DataModule
 #   (teacher requires full prompt + InternVL2 images + placeholder_values)
-#   Student input is derived on-the-fly from image_ff_org / target_point / speed.
+#   Student vision: cropped image_ff (DrivingLabel.image_ff_cropped), not InternVL2 patches.
 #
 # Loss = distill_gt_w      * L_gt           (student wps vs GT,          MSE)
 #      + distill_vision_w  * L_vision        (student vs teacher vis-emb, MSE)
@@ -19,7 +19,7 @@ defaults:
 # simlingo_training DataModule (inline — teacher needs prompt + InternVL2 images)
 data_module:
   _target_: simlingo_training.dataloader.datamodule.DataModule
-  batch_size: 10
+  batch_size: 6
   num_workers: 5
   use_global_img: False
   train_partitions: 
@@ -46,18 +46,9 @@ data_module:
   qa_dataset: null
   insteval_dataset: null
   base_dataset:
-    data_path: 
-      - ./mnt/dataset_0
-      - ./mnt/dataset_1
-      - ./mnt/dataset_2
-      - ./mnt/dataset_3
-      - ./mnt/dataset_4
-      - ./mnt/dataset_5
-      - ./mnt/dataset_6
-      - ./mnt/dataset_7
-      - ./mnt/dataset_8
-      - ./mnt/dataset_9
-    bucket_path: my_dataset
+    # data_path: /tmp/p
+    data_path: my_dataset1
+    bucket_path: my_dataset1
     pred_len: 11
     hist_len: 1
     cut_bottom_quarter: True
@@ -80,7 +71,7 @@ data_module:
     use_1d_wps: False
 
 model:
-  teacher_ckpt: "/ocean/projects/cis260009p/huaz/project/simlingo/model/simlingo/checkpoints/epoch=013.ckpt"
+  teacher_ckpt: "/u/zhua/simlingo/model/simlingo/checkpoints/epoch=013.ckpt"
   # ---- student vision backbone ----
   vision_model:
     _target_: simlingo_base_training.models.encoder.custom_encoder.CustomTimmEncoderModel
@@ -112,7 +103,7 @@ model:
 
 max_epochs: 30
 seed: 42
-gpus: 2
+gpus: 1
 val_every_n_epochs: 2
 name: distill_custom_timm
 enable_wandb: true
