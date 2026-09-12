@@ -10,6 +10,7 @@ import os
 import pickle as pkl
 import random
 import sys
+from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
@@ -55,12 +56,15 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
         self.sample_start = []
         self.augment_exists = []
         self.alternative_trajectories = []
+        self.sample_weights = []
+        self.sample_route_keys = []
 
         self.temporal_measurements = []
 
         total_routes = 0
         perfect_routes = 0
         crashed_routes = 0
+        filtered_on_policy_samples = 0
 
         fail_reasons = {}
 
@@ -211,23 +215,28 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
             print(f'Found {len(route_dirs)} routes in {repo_path + self.data_path} after filtering out non old towns')
         
 
-        random.shuffle(route_dirs)
+        random.Random(getattr(self, 'split_seed', 42)).shuffle(route_dirs)
         split_percentage = 0.99
+        on_policy_route_dirs = [route_dir for route_dir in route_dirs if '/on_policy/' in route_dir]
+        offline_route_dirs = [route_dir for route_dir in route_dirs if '/on_policy/' not in route_dir]
         if dreamer or not self.use_town13:
             # split the data into official training(Town12 and old Towns) and validation set (Town13)
             if self.split == "train":
                 print("Using Town12 for training")
-                route_dirs = [route_dir for route_dir in route_dirs if 'routes_training' in route_dir]
+                route_dirs = [route_dir for route_dir in offline_route_dirs if 'routes_training' in route_dir]
+                if not dreamer:
+                    route_dirs.extend(on_policy_route_dirs)
             elif self.split == "val":
                 print("Using Town13 for validation")
-                route_dirs = [route_dir for route_dir in route_dirs if 'routes_validation' in route_dir]
+                route_dirs = [route_dir for route_dir in offline_route_dirs if 'routes_validation' in route_dir]
                 route_dirs = route_dirs[:int(0.02 * len(route_dirs))]
         else:
-            # use all towns
+            # Keep student-visited states in training and validate only on offline data.
             if self.split == "train":
-                route_dirs = route_dirs[:int(split_percentage * len(route_dirs))]
+                route_dirs = offline_route_dirs[:int(split_percentage * len(offline_route_dirs))]
+                route_dirs.extend(on_policy_route_dirs)
             elif self.split == "val":
-                route_dirs = route_dirs[int(split_percentage * len(route_dirs)):]
+                route_dirs = offline_route_dirs[int(split_percentage * len(offline_route_dirs)):]
         
         total_routes += len(route_dirs)
         
@@ -265,16 +274,17 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
                             fail_reasons["results.json_load_error"] += 1
                         continue
 
-                if results_route['scores']['score_composed'] < 100.0:  # we also count imperfect runs as failed (except minspeedinfractions)
-                    cond1 = results_route['scores']['score_route'] > 94.0  # we allow 6% of the route score to be missing
-                    cond2 = results_route['num_infractions'] == (len(results_route['infractions']['min_speed_infractions']) + len(results_route['infractions']['outside_route_lanes']))
-                    if not (cond1 and cond2):  # if the only problem is minspeedinfractions, keep it
-                        crashed_routes += 1
-                        if "route_crashed" not in fail_reasons:
-                            fail_reasons["route_crashed"] = 1
-                        else:
-                            fail_reasons["route_crashed"] += 1
-                        continue
+                    is_on_policy_route = bool(results_route.get('on_policy', False))
+                    if not is_on_policy_route and results_route['scores']['score_composed'] < 100.0:  # we also count imperfect runs as failed (except minspeedinfractions)
+                        cond1 = results_route['scores']['score_route'] > 94.0  # we allow 6% of the route score to be missing
+                        cond2 = results_route['num_infractions'] == (len(results_route['infractions']['min_speed_infractions']) + len(results_route['infractions']['outside_route_lanes']))
+                        if not (cond1 and cond2):  # if the only problem is minspeedinfractions, keep it
+                            crashed_routes += 1
+                            if "route_crashed" not in fail_reasons:
+                                fail_reasons["route_crashed"] = 1
+                            else:
+                                fail_reasons["route_crashed"] += 1
+                            continue
 
             perfect_routes += 1
 
@@ -286,6 +296,15 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
             #     continue
 
             num_seq = len(os.listdir(route_dir + f'/{self.rgb_folder}'))
+            if is_on_policy_route:
+                reported_frames = results_route.get('closed_loop_rollout', {}).get('frames')
+                measurement_count = len(os.listdir(route_dir + '/measurements'))
+                if reported_frames != num_seq or reported_frames != measurement_count:
+                    if "on_policy_frame_count_mismatch" not in fail_reasons:
+                        fail_reasons["on_policy_frame_count_mismatch"] = 1
+                    else:
+                        fail_reasons["on_policy_frame_count_mismatch"] += 1
+                    continue
 
             for seq in range(self.skip_first_n_frames, num_seq - self.pred_len - self.hist_len - 1):
                 image = []
@@ -325,9 +344,40 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
                             fail_reasons["measurement_folder_not_in_bucket"] += 1
                         continue
 
+                sample_weight = 1.0
+                if is_on_policy_route:
+                    sample_weight = max(float(getattr(self, 'on_policy_base_weight', 1.0)), 0.0)
+                on_policy_sampling_scale = max(float(getattr(self, 'on_policy_sampling_scale', 0.0)), 0.0)
+                if is_on_policy_route:
+                    recovery_error = None
+                    try:
+                        with gzip.open(measurement_file, 'rt') as f:
+                            on_policy_measurement = ujson.load(f)
+                        recovery_error = float(
+                            on_policy_measurement.get('closed_loop_recovery_error', 0.0)
+                        )
+                        minimum_recovery_error = max(
+                            float(getattr(self, 'on_policy_mistake_min_recovery_error', 0.0)),
+                            0.0,
+                        )
+                        if recovery_error < minimum_recovery_error:
+                            filtered_on_policy_samples += 1
+                            continue
+                        measurement_priority = float(on_policy_measurement.get('on_policy_priority', 1.0))
+                        sample_weight += on_policy_sampling_scale * max(measurement_priority - 1.0, 0.0)
+                        stopped_weight = max(float(getattr(self, 'on_policy_stopped_weight', 1.0)), 0.0)
+                        if float(on_policy_measurement.get('speed', 0.0)) < 0.1:
+                            sample_weight *= stopped_weight
+                    except (FileNotFoundError, ValueError, ujson.JSONDecodeError):
+                        if float(getattr(self, 'on_policy_mistake_min_recovery_error', 0.0)) > 0:
+                            filtered_on_policy_samples += 1
+                            continue
+
                 # Loads the current (and past) frames (if seq_len > 1)
                 skip = False
-                augment_exist = True
+                augment_exist = os.path.isfile(
+                    route_dir + f'/rgb_augmented/{seq:04}.jpg'
+                )
                 for idx in range(self.hist_len):
                     image.append(route_dir +  f'/{self.rgb_folder}' + (f'/{(seq + idx):04}.jpg'))
                     box.append(route_dir + '/boxes' + (f'/{(seq + idx):04}.json.gz'))
@@ -346,6 +396,8 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
                 self.measurements.append(measurement)
                 self.sample_start.append(seq)
                 self.augment_exists.append(augment_exist)
+                self.sample_weights.append(sample_weight)
+                self.sample_route_keys.append(route_dir)
                 if dreamer:
                     self.alternative_trajectories.append(dreamer_file_path)
 
@@ -359,6 +411,40 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
         self.images = np.array(self.images).astype(np.string_)
         self.boxes = np.array(self.boxes).astype(np.string_)
         self.measurements = np.array(self.measurements).astype(np.string_)
+        self.sample_weights = np.asarray(self.sample_weights, dtype=np.float64)
+        on_policy_mask = np.asarray(
+            ['/on_policy/' in route_key for route_key in self.sample_route_keys],
+            dtype=bool,
+        )
+        self.on_policy_mask = on_policy_mask
+        if on_policy_mask.any() and bool(getattr(self, 'on_policy_balance_routes', False)):
+            route_weight_sums = defaultdict(float)
+            for route_key, sample_weight, is_on_policy in zip(
+                self.sample_route_keys, self.sample_weights, on_policy_mask
+            ):
+                if is_on_policy:
+                    route_weight_sums[route_key] += sample_weight
+            for index, (route_key, is_on_policy) in enumerate(
+                zip(self.sample_route_keys, on_policy_mask)
+            ):
+                if is_on_policy and route_weight_sums[route_key] > 0:
+                    self.sample_weights[index] /= route_weight_sums[route_key]
+
+        on_policy_fraction = getattr(self, 'on_policy_sampling_fraction', None)
+        if on_policy_mask.any() and on_policy_fraction is not None:
+            on_policy_fraction = float(on_policy_fraction)
+            if not 0.0 < on_policy_fraction < 1.0:
+                raise ValueError('on_policy_sampling_fraction must be between 0 and 1.')
+            offline_weight = self.sample_weights[~on_policy_mask].sum()
+            on_policy_weight = self.sample_weights[on_policy_mask].sum()
+            if offline_weight > 0 and on_policy_weight > 0:
+                desired_ratio = on_policy_fraction / (1.0 - on_policy_fraction)
+                self.sample_weights[on_policy_mask] *= desired_ratio * offline_weight / on_policy_weight
+                actual_fraction = (
+                    self.sample_weights[on_policy_mask].sum() / self.sample_weights.sum()
+                )
+                print(f'Expected on-policy sampling fraction: {actual_fraction:.4f}')
+        self.sample_route_keys = np.asarray(self.sample_route_keys).astype(np.string_)
         if dreamer:
             self.alternative_trajectories = np.array(self.alternative_trajectories).astype(np.string_)
 
@@ -368,6 +454,7 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
         print('Total amount of routes:', total_routes)
         print('Crashed routes:', crashed_routes)
         print('Perfect routes:', perfect_routes)
+        print('Filtered non-mistake on-policy samples:', filtered_on_policy_samples)
         print('Fail reasons:', fail_reasons)
 
     def __len__(self):

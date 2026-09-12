@@ -1,0 +1,21 @@
+# @package _global_
+# Faithful teacher inference with independent correction gates and bounded head drift.
+
+defaults:
+  - mistake_centered_custom_timm
+
+data_module:
+  base_dataset:
+    on_policy_mistake_min_recovery_error: 0.5
+
+model:
+  lr: 1e-7
+  vision_lr: 1e-7
+  weight_decay: 0.0
+  teacher_native_inference: true
+  train_student_waypoint_head_only: true
+  max_relative_head_drift: 0.005
+
+max_epochs: 12
+val_every_n_epochs: 1
+name: mistake_centered_native_long_custom_timm

@@ -42,6 +42,12 @@ from simlingo_training.models.driving import DrivingModel as TeacherDrivingModel
 
 # simlingo_base_training types (student)
 from simlingo_base_training.models.driving import DrivingModel as StudentDrivingModel
+from simlingo_base_training.models.mistake_centered import (
+    mistake_centered_waypoint_loss,
+    per_sample_waypoint_l1,
+    project_to_relative_l2_trust_region_,
+    teacher_correction_required,
+)
 from simlingo_base_training.models.utils import configure_params_groups, summarise_losses
 from simlingo_base_training.utils.custom_types import (
     DrivingInput  as StudentDrivingInput,
@@ -89,6 +95,16 @@ class DistillDrivingModel(pl.LightningModule):
         distill_vision_w: float = 0.5,
         distill_query_w: float = 0.5,
         distill_waypoint_w: float = 1.0,
+        distill_waypoint_on_policy_only: bool = False,
+        distill_waypoint_error_scale: float = 0.0,
+        distill_waypoint_error_normalizer: float = 1.0,
+        distill_waypoint_max_weight: float = 4.0,
+        distill_waypoint_mistake_threshold: float = 0.0,
+        distill_waypoint_normalize_by_batch: bool = False,
+        teacher_native_inference: bool = False,
+        freeze_student_backbone: bool = False,
+        train_student_waypoint_head_only: bool = False,
+        max_relative_head_drift: float = 0.0,
         # ---- misc ----
         variant: Optional[str] = None,
     ):
@@ -112,6 +128,15 @@ class DistillDrivingModel(pl.LightningModule):
             new_layer_norm_minmax=new_layer_norm_minmax,
             route_as=route_as,
         )
+        if freeze_student_backbone:
+            for module in (self.student.vision_model, self.student.language_model):
+                for parameter in module.parameters():
+                    parameter.requires_grad = False
+        if train_student_waypoint_head_only:
+            for parameter in self.student.parameters():
+                parameter.requires_grad = False
+            for parameter in self.student.adaptors.driving.parameters():
+                parameter.requires_grad = True
 
         # ------------------------------------------------------------------ #
         # Teacher model (frozen)
@@ -146,6 +171,10 @@ class DistillDrivingModel(pl.LightningModule):
         self.query_proj: nn.Module = (
             nn.Linear(s_llm, t_llm, bias=False) if s_llm != t_llm else nn.Identity()
         )
+        if train_student_waypoint_head_only:
+            for module in (self.vis_proj, self.query_proj):
+                for parameter in module.parameters():
+                    parameter.requires_grad = False
 
         # ------------------------------------------------------------------ #
         # Loss weights & hyper-parameters
@@ -154,6 +183,22 @@ class DistillDrivingModel(pl.LightningModule):
         self.distill_vision_w   = distill_vision_w
         self.distill_query_w    = distill_query_w
         self.distill_waypoint_w = distill_waypoint_w
+        self.distill_waypoint_on_policy_only = distill_waypoint_on_policy_only
+        self.distill_waypoint_error_scale = distill_waypoint_error_scale
+        self.distill_waypoint_error_normalizer = distill_waypoint_error_normalizer
+        self.distill_waypoint_max_weight = distill_waypoint_max_weight
+        self.distill_waypoint_mistake_threshold = distill_waypoint_mistake_threshold
+        self.distill_waypoint_normalize_by_batch = distill_waypoint_normalize_by_batch
+        self.teacher_native_inference = teacher_native_inference
+        self.max_relative_head_drift = max_relative_head_drift
+        self._head_anchors: Dict[str, Tensor] = {}
+
+        if self.teacher_native_inference and (self.distill_vision_w > 0 or self.distill_query_w > 0):
+            raise ValueError(
+                "Native teacher inference is only compatible with waypoint-only distillation."
+            )
+        if self.max_relative_head_drift < 0:
+            raise ValueError("max_relative_head_drift must be non-negative.")
 
         self.lr          = lr
         self.vision_lr   = vision_lr
@@ -389,41 +434,64 @@ class DistillDrivingModel(pl.LightningModule):
         if do_timing:
             t0 = self._sync()
 
+        is_on_policy = getattr(teacher_batch.driving_label, "is_on_policy", None)
+        teacher_required = (
+            self.distill_vision_w > 0
+            or self.distill_query_w > 0
+            or teacher_correction_required(
+                self.distill_waypoint_w,
+                self.distill_waypoint_on_policy_only,
+                is_on_policy,
+            )
+        )
+
         # ---------------------------------------------------------------- #
         # 1. TEACHER (frozen)
         # ---------------------------------------------------------------- #
         with torch.no_grad():
+            if not teacher_required:
+                t_preds = {}
+                t_driving_feats = None
+                t_vis = None
+                if do_timing:
+                    t1_adaptor = t2_llm = t3_split = t4_vis = self._sync()
+            elif self.teacher_native_inference:
+                t_speed_wps, t_route, _ = self.teacher(teacher_batch)
+                t_preds = {"speed_wps": t_speed_wps, "route": t_route}
+                t_driving_feats = None
+                t_vis = None
+                if do_timing:
+                    t1_adaptor = t2_llm = t3_split = t4_vis = self._sync()
+            else:
             # Teacher full adaptor outputs — inference=True → uses prompt_inference (question only,
             # no CoT answer text), so waypoint predictions are NOT conditioned on the answer.
-            t_adaptor_dict = self.teacher.adaptors(teacher_batch, inference=False)
+                t_adaptor_dict = self.teacher.adaptors(teacher_batch, inference=True)
 
-            if do_timing:
-                t1_adaptor = self._sync()
+                if do_timing:
+                    t1_adaptor = self._sync()
 
             # Single pass: LLM forward + VLM vis-features captured inside replace_placeholder_tokens_with_vis
-            t_adaptor_feats, t_adaptor_logits, t_vis = self.teacher.forward_model_with_vis(
-                teacher_batch.driving_input, t_adaptor_dict
-            )  # [B, Q_all, D_t],  [B, Q_all, V_t],  [B*NP, tokens, D_vis] or None
+                t_adaptor_feats, _t_adaptor_logits, t_vis = self.teacher.forward_model_with_vis(
+                    teacher_batch.driving_input, t_adaptor_dict
+                )  # [B, Q_all, D_t], [B*NP, tokens, D_vis] or None
 
-            if do_timing:
-                t2_llm = self._sync()
+                if do_timing:
+                    t2_llm = self._sync()
 
             # Split by adaptor — mirror teacher's own inference path
-            t_by_adaptor = self.teacher.adaptors.split_outputs_by_adaptor(
-                t_adaptor_dict, t_adaptor_feats
-            )
-            t_driving_feats = t_by_adaptor["driving"]  # [B, Q_driving, D_t]
+                t_by_adaptor = self.teacher.adaptors.split_outputs_by_adaptor(
+                    t_adaptor_dict, t_adaptor_feats
+                )
+                t_driving_feats = t_by_adaptor["driving"]  # [B, Q_driving, D_t]
 
             # Teacher waypoint predictions (driving features only, no logits needed)
-            t_preds: Dict[str, Tensor] = self.teacher.adaptors.driving.get_predictions(
-                t_driving_feats
-            )
+                t_preds = self.teacher.adaptors.driving.get_predictions(t_driving_feats)
 
-            if do_timing:
-                t3_split = self._sync()
+                if do_timing:
+                    t3_split = self._sync()
 
-            if do_timing:
-                t4_vis = self._sync()  # no separate VLM pass; t3==t4 confirms the saving
+                if do_timing:
+                    t4_vis = self._sync()  # no separate VLM pass; t3==t4 confirms the saving
 
         # ---------------------------------------------------------------- #
         # 2. STUDENT
@@ -456,6 +524,13 @@ class DistillDrivingModel(pl.LightningModule):
             s_adaptor_feats, s_adaptor_dict, student_example
         )
         gt_losses_only = {k: v for k, v in gt_loss_dict.items() if k.endswith("loss")}
+        if is_on_policy is not None:
+            offline_mask = ~is_on_policy.bool()
+            for key, (values, counts) in gt_losses_only.items():
+                mask = offline_mask
+                while mask.ndim < values.ndim:
+                    mask = mask.unsqueeze(-1)
+                gt_losses_only[key] = (values * mask, counts * mask)
         gt_summary = summarise_losses(gt_losses_only)
 
         if do_timing:
@@ -482,6 +557,7 @@ class DistillDrivingModel(pl.LightningModule):
         # --- Query feature distillation ---
         query_loss = torch.tensor(0.0, device=device, dtype=_dtype)
         if self.distill_query_w > 0:
+            assert t_driving_feats is not None
             s_q_proj = self.query_proj(s_adaptor_feats.to(_dtype))          # [B, Q_s, D_t]
             t_q_aligned = _seq_pool(
                 t_driving_feats.detach().to(_dtype), s_q_proj.size(1)
@@ -490,16 +566,42 @@ class DistillDrivingModel(pl.LightningModule):
 
         # --- Waypoint prediction distillation ---
         waypoint_loss = torch.tensor(0.0, device=device, dtype=_dtype)
+        waypoint_mistake_fraction = torch.tensor(0.0, device=device, dtype=_dtype)
+        waypoint_head_metrics: Dict[str, Tensor] = {
+            "distill_speed_wps": waypoint_loss.detach(),
+            "distill_speed_wps_mistake_fraction": waypoint_mistake_fraction.detach(),
+            "distill_route": waypoint_loss.detach(),
+            "distill_route_mistake_fraction": waypoint_mistake_fraction.detach(),
+        }
         if self.distill_waypoint_w > 0:
             s_preds = self.student.adaptors.driving.get_predictions(s_adaptor_feats)
-            parts = []
+            head_losses = []
+            head_acceptance = []
             for key in ("speed_wps", "route"):
                 if key in s_preds and key in t_preds:
                     s_p = s_preds[key].to(_dtype)
-                    t_p = _seq_pool(t_preds[key].detach().to(_dtype), s_p.size(1))
-                    parts.append(F.l1_loss(s_p, t_p))
-            if parts:
-                waypoint_loss = torch.stack(parts).mean()
+                    t_p = t_preds[key].detach().to(_dtype)
+                    waypoint_error = per_sample_waypoint_l1(s_p, t_p, key)
+                    correction_mask = (
+                        is_on_policy if self.distill_waypoint_on_policy_only else None
+                    )
+                    correction = mistake_centered_waypoint_loss(
+                        waypoint_error=waypoint_error,
+                        is_on_policy=correction_mask,
+                        mistake_threshold=self.distill_waypoint_mistake_threshold,
+                        normalize_by_batch=self.distill_waypoint_normalize_by_batch,
+                        error_scale=self.distill_waypoint_error_scale,
+                        error_normalizer=self.distill_waypoint_error_normalizer,
+                        max_weight=self.distill_waypoint_max_weight,
+                    )
+                    acceptance = correction.accepted.to(_dtype).mean()
+                    head_losses.append(correction.loss)
+                    head_acceptance.append(acceptance)
+                    waypoint_head_metrics[f"distill_{key}"] = correction.loss.detach()
+                    waypoint_head_metrics[f"distill_{key}_mistake_fraction"] = acceptance.detach()
+            if head_losses:
+                waypoint_loss = torch.stack(head_losses).mean()
+                waypoint_mistake_fraction = torch.stack(head_acceptance).mean()
 
         if do_timing:
             t9_distill = self._sync()
@@ -551,6 +653,11 @@ class DistillDrivingModel(pl.LightningModule):
                 "distill_vision":   vis_loss.detach(),
                 "distill_query":    query_loss.detach(),
                 "distill_waypoint": waypoint_loss.detach(),
+                "distill_waypoint_mistake_fraction": waypoint_mistake_fraction.detach(),
+                "distill_teacher_batch_fraction": waypoint_loss.new_tensor(
+                    float(teacher_required)
+                ),
+                **waypoint_head_metrics,
             },
         )
 
@@ -562,7 +669,42 @@ class DistillDrivingModel(pl.LightningModule):
         output = self.forward_loss(batch)
         self._log_output(output, "train")
         self.log("train/loss", output.loss, on_step=True, on_epoch=True, prog_bar=True)
+        if self._head_anchors:
+            self.log("train/head_relative_drift", self._head_relative_drift(), on_step=True)
         return {"loss": output.loss}
+
+    def on_train_start(self) -> None:
+        self._head_anchors = {
+            name: parameter.detach().clone()
+            for name, parameter in self.student.adaptors.driving.named_parameters()
+            if parameter.requires_grad
+        }
+
+    def on_train_batch_end(self, _outputs, _batch, _batch_idx: int) -> None:
+        if self.max_relative_head_drift <= 0 or not self._head_anchors:
+            return
+        with torch.no_grad():
+            for name, parameter in self.student.adaptors.driving.named_parameters():
+                anchor = self._head_anchors.get(name)
+                if anchor is None:
+                    continue
+                project_to_relative_l2_trust_region_(
+                    parameter,
+                    anchor,
+                    self.max_relative_head_drift,
+                )
+
+    def _head_relative_drift(self) -> Tensor:
+        relative_drifts = []
+        for name, parameter in self.student.adaptors.driving.named_parameters():
+            anchor = self._head_anchors.get(name)
+            if anchor is not None:
+                relative_drifts.append(
+                    (parameter - anchor).norm() / anchor.norm().clamp_min(1e-6)
+                )
+        if not relative_drifts:
+            return next(self.parameters()).new_zeros(())
+        return torch.stack(relative_drifts).max()
 
     def validation_step(self, batch: TeacherDrivingExample, _batch_idx: int = 0):
         output = self.forward_loss(batch)

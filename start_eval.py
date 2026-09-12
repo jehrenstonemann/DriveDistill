@@ -22,6 +22,23 @@ def get_max_num_parallel_jobs():
         return 1
 
 
+def get_active_slurm_dependency(dependency):
+    if not dependency or not dependency.startswith("afterok:"):
+        return dependency
+
+    job_ids = [job_id for job_id in dependency.split(":")[1:] if job_id]
+    states = []
+    for job_id in job_ids:
+        output = subprocess.check_output(
+            ["sacct", "-j", job_id, "-X", "-n", "-o", "State"]
+        ).decode("utf-8")
+        states.extend(line.strip().split()[0] for line in output.splitlines() if line.strip())
+
+    if states and all(state == "COMPLETED" for state in states):
+        return None
+    return dependency
+
+
 def filter_completed(jobs):
     filtered_jobs = []
     running_jobs = get_running_jobs()
@@ -102,11 +119,16 @@ def build_mode_config(mode: str, repo_root: str):
         "tries": 1,
         "carla_root": "~/software/carla0915",
         "repo_root": repo_root,
+        "work_dir": repo_root,
         "team_code": "team_code",
         "agent_config": "not_used",
         "username": "xhuang10",
         "conda_env": "simlingo",
         "extra_env": {},
+        "slurm_mem": "40gb",
+        "slurm_time": "03:00:00",
+        "leaderboard_timeout": 600,
+        "cuda_module": "",
     }
 
     if mode == "simlingo":
@@ -128,6 +150,32 @@ def build_mode_config(mode: str, repo_root: str):
                     repo_root,
                     "simlingo_base_training/config/experiment/distill_custom_timm.yaml",
                 )
+            },
+        })
+    elif mode == "orion":
+        orion_root = "/u/xhuang10/code/orion"
+        common.update({
+            "agent": "orion",
+            "checkpoint": (
+                os.path.join(orion_root, "adzoo/orion/configs/orion_stage3_agent.py")
+                + "+"
+                + "/projects/bgpk/xhuang10/orion_ckpts/Orion.pth"
+            ),
+            "agent_file": os.path.join(orion_root, "team_code/orion_b2d_agent.py"),
+            "conda_env": "/projects/bgpk/xhuang10/conda_envs/orion",
+            "work_dir": repo_root,
+            "slurm_mem": "220gb",
+            "slurm_time": "03:00:00",
+            "leaderboard_timeout": 10800,
+            "cuda_module": "cuda/11.8",
+            "extra_env": {
+                "HF_HOME": "/projects/bgpk/xhuang10/hf_cache_orion",
+                "TRANSFORMERS_CACHE": "/projects/bgpk/xhuang10/hf_cache_orion",
+                "IS_BENCH2DRIVE": "1",
+                "PYTHONPATH": (
+                    orion_root + "/team_code:"
+                    + orion_root + ":$PYTHONPATH"
+                ),
             },
         })
     # elif mode == "lidar":
@@ -158,13 +206,23 @@ def bash_file_bench2drive(job, world_port, tm_port, partition_name, account_name
 
     extra_env_lines = ""
     for key, value in cfg.get("extra_env", {}).items():
+        if key == "SIMLINGO_ON_POLICY_RUN_ID":
+            value = f"{value}_seed_{seed}"
         extra_env_lines += f"export {key}={value}\n"
 
-    save_path_line = ""
+    save_path_line = f"export SAVE_PATH={viz_path}/\n"
     record_arg = ""
 
+    cuda_lines = ""
+    if cfg.get("cuda_module"):
+        cuda_lines = f"""module purge
+module load {cfg['cuda_module']}
+export CUDA_HOME=$(dirname $(dirname $(which nvcc)))
+export PATH=$CUDA_HOME/bin:$PATH
+export LD_LIBRARY_PATH=$CUDA_HOME/lib64:$LD_LIBRARY_PATH
+"""
+
     if cfg.get("save_videos", False):
-        save_path_line = f"export SAVE_PATH={viz_path}\n"
         record_arg = " \\\n--record=1"
 
     with open(job_file, 'w', encoding='utf-8') as rsh:
@@ -177,15 +235,20 @@ def bash_file_bench2drive(job, world_port, tm_port, partition_name, account_name
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
-#SBATCH --mem=40gb
-#SBATCH --time=05:00:00
+#SBATCH --mem={cfg["slurm_mem"]}
+#SBATCH --time={cfg["slurm_time"]}
 #SBATCH --gres=gpu:1
 
 echo JOB ID $SLURM_JOB_ID
 
 source ~/.bashrc
 conda activate {cfg["conda_env"]}
-cd {cfg["repo_root"]}
+export PYTHONDONTWRITEBYTECODE=1
+{cuda_lines}
+if [ -d /u/xhuang10/code/orion ]; then
+    ln -sfn /u/xhuang10/code/orion /u/xhuang10/code/orion/Bench2DriveZoo
+fi
+cd {cfg["work_dir"]}
 
 export CARLA_ROOT={cfg["carla_root"]}
 export PYTHONPATH=$PYTHONPATH:{cfg["carla_root"]}/PythonAPI
@@ -196,13 +259,14 @@ export PYTHONPATH=$PYTHONPATH:{cfg["repo_root"]}/team_code
 export PYTHONPATH=$PYTHONPATH:{cfg["repo_root"]}/Bench2Drive/leaderboard
 export PYTHONPATH=$PYTHONPATH:{cfg["repo_root"]}/Bench2Drive/scenario_runner
 export SCENARIO_RUNNER_ROOT={cfg["repo_root"]}/Bench2Drive/scenario_runner
+export ROUTES={route}
 {extra_env_lines}
 {save_path_line}
 python -u {cfg["repo_root"]}/Bench2Drive/leaderboard/leaderboard/leaderboard_evaluator.py --routes={route} \
 --repetitions=1 \
 --track=SENSORS \
 --checkpoint={result_file} \
---timeout=600 \
+--timeout={cfg["leaderboard_timeout"]} \
 --agent={cfg["agent_file"]} \
 --agent-config={cfg["checkpoint"]} \
 --traffic-manager-seed={seed} \
@@ -213,7 +277,7 @@ python -u {cfg["repo_root"]}/Bench2Drive/leaderboard/leaderboard/leaderboard_eva
 
 def parse_args():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=["simlingo", "student"], required=True)
+    parser.add_argument("--mode", choices=["simlingo", "student", "orion"], required=True)
     parser.add_argument(
         "--out-root",
         required=True,
@@ -224,10 +288,70 @@ def parse_args():
     parser.add_argument("--checkpoint", default=None, help="Optional override")
     parser.add_argument("--partition", default="gpuA100x4")
     parser.add_argument("--account", default="bgpb-delta-gpu")
-    parser.add_argument("--conda-env", default="simlingo")
+    parser.add_argument(
+        "--slurm-dependency",
+        default=None,
+        help="Optional Slurm dependency expression, for example afterok:12345.",
+    )
+    parser.add_argument(
+        "--slurm-time",
+        default=None,
+        help="Slurm wall-time limit for each Bench2Drive route job, for example 00:20:00.",
+    )
+    parser.add_argument(
+        "--slurm-mem",
+        default=None,
+        help="Slurm memory request for each Bench2Drive route job, for example 40gb.",
+    )
+    parser.add_argument("--conda-env", default=None)
     parser.add_argument("--carla-root", default="~/software/carla0915")
+    parser.add_argument("--world-port-start", type=int, default=10000)
+    parser.add_argument("--traffic-manager-port-start", type=int, default=30000)
     parser.add_argument("--seeds", nargs='+', type=int, default=[1])
     parser.add_argument("--tries", type=int, default=1)
+    parser.add_argument(
+        "--max-parallel-jobs",
+        type=int,
+        default=None,
+        help="Maximum jobs managed concurrently; defaults to max_num_jobs.txt.",
+    )
+    parser.add_argument(
+        "--on-policy-data-root",
+        default=None,
+        help="Dataset root where the student agent records closed-loop rollout states.",
+    )
+    parser.add_argument(
+        "--on-policy-run-id",
+        default=None,
+        help="Optional name for this rollout collection round.",
+    )
+    parser.add_argument(
+        "--on-policy-priority-scale",
+        type=float,
+        default=2.0,
+        help="Maximum recovery-priority multiplier written by the rollout recorder.",
+    )
+    parser.add_argument(
+        "--on-policy-recovery-horizon",
+        type=int,
+        default=10,
+        help="Number of 5 Hz future samples used for recovery-error scoring.",
+    )
+    parser.add_argument(
+        "--student-hydra-config",
+        default=None,
+        help="Optional Hydra config passed to the student evaluation agent.",
+    )
+    parser.add_argument(
+        "--agent-debug",
+        action="store_true",
+        help="Enable student overlay images for diagnostic runs.",
+    )
+    parser.add_argument(
+        "--agent-hd-viz",
+        action="store_true",
+        help="Enable the student's additional 1920x1080 debug camera.",
+    )
     parser.add_argument(
         "--save-videos",
         action="store_true",
@@ -243,7 +367,12 @@ def main():
     cfg["out_root"] = args.out_root
     cfg["partition"] = args.partition
     cfg["account"] = args.account
-    cfg["conda_env"] = args.conda_env
+    if args.conda_env is not None:
+        cfg["conda_env"] = args.conda_env
+    if args.slurm_time is not None:
+        cfg["slurm_time"] = args.slurm_time
+    if args.slurm_mem is not None:
+        cfg["slurm_mem"] = args.slurm_mem
     cfg["carla_root"] = args.carla_root
     cfg["seeds"] = args.seeds
     cfg["tries"] = args.tries
@@ -252,6 +381,30 @@ def main():
         cfg["route_path"] = args.route_path
     if args.checkpoint is not None:
         cfg["checkpoint"] = args.checkpoint
+    if args.student_hydra_config is not None:
+        if args.mode != "student":
+            raise ValueError("--student-hydra-config is only valid with --mode student.")
+        cfg["extra_env"]["SIMLINGO_BASE_HYDRA_CONFIG"] = args.student_hydra_config
+    if args.on_policy_data_root is not None:
+        if args.mode != "student":
+            raise ValueError("--on-policy-data-root is only valid with --mode student.")
+        cfg["extra_env"].update(
+            {
+                "SIMLINGO_ON_POLICY_DATA_ROOT": args.on_policy_data_root,
+                "SIMLINGO_ON_POLICY_PRIORITY_SCALE": str(args.on_policy_priority_scale),
+                "SIMLINGO_ON_POLICY_RECOVERY_HORIZON": str(args.on_policy_recovery_horizon),
+            }
+        )
+        if args.on_policy_run_id is not None:
+            cfg["extra_env"]["SIMLINGO_ON_POLICY_RUN_ID"] = args.on_policy_run_id
+    if args.agent_debug or args.agent_hd_viz:
+        if args.mode != "student":
+            raise ValueError("--agent-debug and --agent-hd-viz are only valid with --mode student.")
+    if args.agent_hd_viz and not args.agent_debug:
+        raise ValueError("--agent-hd-viz requires --agent-debug.")
+    if args.mode == "student":
+        cfg["extra_env"]["SIMLINGO_DEBUG"] = str(int(args.agent_debug))
+        cfg["extra_env"]["SIMLINGO_HD_VIZ"] = str(int(args.agent_hd_viz))
 
     route_path = cfg["route_path"]
     routes = sorted([x for x in os.listdir(route_path) if x.endswith(".xml")])
@@ -275,10 +428,6 @@ def main():
             os.makedirs(viz_path, exist_ok=True)
 
             result_file = os.path.join(base_dir, "res", f"{route_id}_res.json")
-            log_file = os.path.join(base_dir, "out", f"{route_id}_out.log")
-            err_file = os.path.join(base_dir, "err", f"{route_id}_err.log")
-            job_file = os.path.join(base_dir, "run", f'eval_{route_id}.sh')
-
             job = {
                 "cfg": cfg,
                 "route": route_full,
@@ -286,15 +435,19 @@ def main():
                 "seed": seed,
                 "viz_path": viz_path,
                 "result_file": result_file,
-                "log_file": log_file,
-                "err_file": err_file,
-                "job_file": job_file,
+                "log_file": os.path.join(base_dir, "out", f"{route_id}_attempt_0_out.log"),
+                "err_file": os.path.join(base_dir, "err", f"{route_id}_attempt_0_err.log"),
+                "job_file": os.path.join(base_dir, "run", f"eval_{route_id}_attempt_0.sh"),
+                "base_dir": base_dir,
+                "attempt": 0,
                 "tries": cfg["tries"],
             }
             job_queue.append(job)
 
-    carla_world_ports = set(range(10000, 20000, 50))
-    carla_tm_ports = set(range(30000, 40000, 50))
+    carla_world_ports = set(range(args.world_port_start, args.world_port_start + 5000, 50))
+    carla_tm_ports = set(
+        range(args.traffic_manager_port_start, args.traffic_manager_port_start + 5000, 50)
+    )
 
     total_jobs = len(job_queue)
     progress = tqdm(total=total_jobs)
@@ -310,7 +463,13 @@ def main():
             if "job_id" in job and job["job_id"] in running_jobs:
                 used_ports.update(job["ports"])
 
-        max_num_parallel_jobs = get_max_num_parallel_jobs()
+        max_num_parallel_jobs = (
+            args.max_parallel_jobs
+            if args.max_parallel_jobs is not None
+            else get_max_num_parallel_jobs()
+        )
+        if max_num_parallel_jobs < 1:
+            raise ValueError("--max-parallel-jobs must be positive.")
         if len(running_jobs) >= max_num_parallel_jobs:
             time.sleep(5)
             continue
@@ -332,6 +491,22 @@ def main():
             world_port = next(iter(carla_world_ports.difference(used_ports)))
             tm_port = next(iter(carla_tm_ports.difference(used_ports)))
 
+            # Keep every retry's logs separate. Reusing a route log leaves old crash
+            # signatures visible to kill_dead_jobs(), which can cancel a healthy retry.
+            job["attempt"] += 1
+            attempt = job["attempt"]
+            route_id = job["route_id"]
+            base_dir = job["base_dir"]
+            job["log_file"] = os.path.join(
+                base_dir, "out", f"{route_id}_attempt_{attempt}_out.log"
+            )
+            job["err_file"] = os.path.join(
+                base_dir, "err", f"{route_id}_attempt_{attempt}_err.log"
+            )
+            job["job_file"] = os.path.join(
+                base_dir, "run", f"eval_{route_id}_attempt_{attempt}.sh"
+            )
+
             if job["cfg"]["benchmark"].lower() == "bench2drive":
                 bash_file_bench2drive(job, world_port, tm_port, args.partition, args.account)
                 job["ports"] = {world_port, tm_port}
@@ -340,9 +515,12 @@ def main():
 
             shutil.rmtree(job["viz_path"], ignore_errors=True)
             os.mkdir(job["viz_path"])
-            job_id = subprocess.check_output(
-                f'sbatch {job["job_file"]}', shell=True
-            ).decode('utf-8').strip().rsplit(' ', maxsplit=1)[-1]
+            submit_command = ["sbatch"]
+            active_dependency = get_active_slurm_dependency(args.slurm_dependency)
+            if active_dependency:
+                submit_command.append(f"--dependency={active_dependency}")
+            submit_command.append(job["job_file"])
+            job_id = subprocess.check_output(submit_command).decode('utf-8').strip().rsplit(' ', maxsplit=1)[-1]
 
             job["job_id"] = job_id
             job["tries"] -= 1

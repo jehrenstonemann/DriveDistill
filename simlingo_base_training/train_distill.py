@@ -152,6 +152,7 @@ def main(cfg: TrainConfig):
         sync_batchnorm=True,
         max_epochs=cfg.max_epochs,
         check_val_every_n_epoch=cfg.val_every_n_epochs,
+        fast_dev_run=cfg.fast_dev_run,
     )
 
     trainer.fit(model, data_module, ckpt_path=resume_path)

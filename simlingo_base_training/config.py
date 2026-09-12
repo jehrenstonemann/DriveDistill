@@ -74,6 +74,16 @@ class DistillDrivingModelConfig(DrivingModelConfig):
     distill_vision_w: float = 0.5    # vision feature MSE
     distill_query_w: float = 0.5     # trainable-query output MSE
     distill_waypoint_w: float = 1.0  # waypoint prediction L1
+    distill_waypoint_on_policy_only: bool = False
+    distill_waypoint_error_scale: float = 0.0
+    distill_waypoint_error_normalizer: float = 1.0
+    distill_waypoint_max_weight: float = 4.0
+    distill_waypoint_mistake_threshold: float = 0.0
+    distill_waypoint_normalize_by_batch: bool = False
+    teacher_native_inference: bool = False
+    freeze_student_backbone: bool = False
+    train_student_waypoint_head_only: bool = False
+    max_relative_head_drift: float = 0.0
 
     # Override defaults for distillation training
     lr: float = 3e-5
@@ -128,6 +138,7 @@ class TrainConfig:
 
 
     debug: bool = False
+    fast_dev_run: bool = False
     overfit: int = 0
     submit: bool = True  # whether to checkpoint and submit the model during training
     fp16_loss_scale: float = 32.0 # 0.0 means dynamic loss scaling, only used with deepspeed

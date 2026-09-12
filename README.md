@@ -21,6 +21,10 @@ SimLingo is a Vision-Language-Action (VLA) model that achieves state-of-the-art 
 
 This repository is based on [Carla Garage](https://github.com/autonomousvision/carla_garage) and includes the PDM-lite expert, data collection code, language label generation, dreaming data generation, training of the base and final model, and evaluation of closed-loop driving and the language capabilities.
 
+An experimental **on-policy trajectory distillation** extension for correcting a
+student's closed-loop driving mistakes is documented in
+[ON_POLICY_TRAJECTORY_DISTILLATION.md](ON_POLICY_TRAJECTORY_DISTILLATION.md).
+
 ## 6-minute summary <a name="summary"></a> 
 
 [<img src="assets/thumbnail.png" width="100%">](https://youtu.be/Mpbnz2AKaNA?si=qdQfhGIwnCbtD2DQ)
@@ -260,4 +264,3 @@ Bench2Drive benchmark:
 ## Other Resources
 - [tuPlan garage](https://github.com/autonomousvision/tuplan_garage) | [CARLA garage](https://github.com/autonomousvision/carla_garage) | [Survey on E2EAD](https://github.com/OpenDriveLab/End-to-end-Autonomous-Driving)
 - [DriveLM](https://github.com/OpenDriveLab/DriveLM/tree/main) | [PlanT](https://github.com/autonomousvision/plant) | [KING](https://github.com/autonomousvision/king) | [TransFuser](https://github.com/autonomousvision/transfuser) | [NEAT](https://github.com/autonomousvision/neat)
-

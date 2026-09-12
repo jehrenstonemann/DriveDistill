@@ -67,6 +67,14 @@ class DatasetBaseConfig:
     img_shift_augmentation_prob: float = 0.5
     
     use_safety_flag: bool = False
+
+    on_policy_base_weight: float = 1.0
+    on_policy_sampling_scale: float = 0.0
+    on_policy_sampling_fraction: Optional[float] = None
+    on_policy_balance_routes: bool = False
+    on_policy_stopped_weight: float = 1.0
+    on_policy_additive_corrections: bool = False
+    on_policy_mistake_min_recovery_error: float = 0.0
     
     num_route_points: int = 20
 

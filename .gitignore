@@ -7,6 +7,11 @@ eval/
 eval_results/
 pretrained/
 
+# Local on-policy experiment state and checkpoint mounts (not source artifacts).
+/.pipeline_state/
+/ckpts
+/CODEX_ON_POLICY_DISTILLATION_HANDOFF.md
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
@@ -191,4 +196,3 @@ slurm-17314768.out
 outputs
 eval_result/
 eval_result2/
-

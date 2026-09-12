@@ -1,0 +1,16 @@
+# @package _global_
+# Full part1 offline anchor for the on-policy comparison. part2 is held out.
+
+defaults:
+  - mistake_centered_native_long_custom_timm
+
+data_module:
+  base_dataset:
+    data_path:
+      # Apptainer union-mounts all 10 SquashFS shards at the container root.
+      - /
+      - ${oc.env:SIMLINGO_MISTAKE_DATA_ROOT}
+    bucket_path: /
+
+max_epochs: 1
+name: mistake_centered_full_part1_native

@@ -15,6 +15,7 @@ from transformers import AutoProcessor
 # from simlingo_training.dataloader.dataset_driving import Data_Driving # is called directly by hydra.utils.instantiate, keeping here to make it easier to find
 # from simlingo_training.dataloader.dataset_dreamer import Data_Dreamer # is called directly by hydra.utils.instantiate, keeping here to make it easier to find
 from simlingo_training.utils.custom_types import DrivingExample, DrivingInput, DrivingLabel, LanguageLabel
+from simlingo_training.dataloader.mistake_sampler import OfflinePlusCorrectionSampler
 from simlingo_training.utils.internvl2_utils import preprocess_image_batch, get_custom_chat_template, get_num_image_tokens_per_patch
 from simlingo_training.utils.projection import get_camera_intrinsics, get_camera_extrinsics
 
@@ -161,14 +162,61 @@ class DataModule(LightningDataModule):
                 datasets = {key: value for key, value in datasets.items() if value.__len__() > 0}
 
                 self.train_dataset = torch.utils.data.ConcatDataset([datasets[bucket] for bucket in bucket_list])
-                weights_train = [[sample_weights[i]] * datasets[bucket].__len__() for i, bucket in enumerate(bucket_list)]
+                weights_train = [
+                    (
+                        sample_weights[i]
+                        * np.asarray(
+                            getattr(datasets[bucket], 'sample_weights', np.ones(datasets[bucket].__len__())),
+                            dtype=np.float64,
+                        )
+                    ).tolist()
+                    for i, bucket in enumerate(bucket_list)
+                ]
                 weights_train = list(itertools.chain.from_iterable(weights_train))
-                num_samples_all = [datasets[bucket].__len__() // sample_weights[i] for i, bucket in enumerate(bucket_list)]
-                num_samples = int(min(num_samples_all))# * num_datasets
+                on_policy_train = list(itertools.chain.from_iterable(
+                    np.asarray(
+                        getattr(
+                            datasets[bucket],
+                            'on_policy_mask',
+                            np.zeros(datasets[bucket].__len__(), dtype=bool),
+                        ),
+                        dtype=bool,
+                    ).tolist()
+                    for bucket in bucket_list
+                ))
+                additive_corrections = bool(
+                    getattr(self.base_dataset, 'on_policy_additive_corrections', False)
+                )
+                if additive_corrections:
+                    if not any(on_policy_train):
+                        raise ValueError(
+                            'on_policy_additive_corrections requires on-policy training samples.'
+                        )
+                    correction_fraction = float(
+                        getattr(self.base_dataset, 'on_policy_sampling_fraction', 0.0)
+                    )
+                    self.sampler_train = OfflinePlusCorrectionSampler(
+                        weights=weights_train,
+                        is_on_policy=on_policy_train,
+                        correction_fraction=correction_fraction,
+                    )
+                    num_samples = len(self.sampler_train)
+                    print(
+                        'Additive mistake-centered sampling: '
+                        f'{sum(not value for value in on_policy_train)} offline + '
+                        f'{self.sampler_train.num_corrections} correction samples'
+                    )
+                else:
+                    num_samples_all = [datasets[bucket].__len__() // sample_weights[i] for i, bucket in enumerate(bucket_list)]
+                    num_samples = int(min(num_samples_all))# * num_datasets
+                    self.sampler_train = torch.utils.data.WeightedRandomSampler(
+                        weights=weights_train,
+                        num_samples=num_samples,
+                        replacement=True,
+                    )
                 print(f"Num samples: {num_samples}")
                 if self.driving_dataset is not None:
                     print(f"Num samples all: {datasets['all'].__len__()}")
-                self.sampler_train = torch.utils.data.WeightedRandomSampler(weights=weights_train, num_samples=num_samples, replacement=True)
 
             self.val_dataset = torch.utils.data.ConcatDataset(self.val_datasets)
             self.predict_dataset = None
@@ -336,6 +384,10 @@ class DataModule(LightningDataModule):
                 image_ff_org=image_ff_org,
                 eval_infos=eval_infos,
                 image_ff_cropped=image_ff_cropped_batched,
+                is_on_policy=torch.tensor(
+                    ["/on_policy/" in data[i].measurement_path for i in range(BS)],
+                    dtype=torch.bool,
+                ),
             )
             
         return DrivingExample(

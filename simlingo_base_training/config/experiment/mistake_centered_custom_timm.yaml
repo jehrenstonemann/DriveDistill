@@ -1,0 +1,95 @@
+# @package _global_
+# Preserve the offline training stream and add only verified closed-loop mistakes.
+
+defaults:
+  - /model: distill
+
+data_module:
+  _target_: simlingo_training.dataloader.datamodule.DataModule
+  batch_size: 6
+  num_workers: 5
+  use_global_img: False
+  train_partitions:
+    all: 1.0
+  train_partitions_dreamer: null
+  driving_dataset:
+    _target_: simlingo_training.dataloader.dataset_driving.Data_Driving
+  dreamer_dataset: null
+  qa_dataset: null
+  insteval_dataset: null
+  base_dataset:
+    data_path:
+      - ${oc.env:SIMLINGO_OFFLINE_DATA_PATH,database/simlingo}
+      - ${oc.env:SIMLINGO_MISTAKE_DATA_ROOT,mistake_rollouts}
+    bucket_path: ${oc.env:SIMLINGO_OFFLINE_DATA_PATH,database/simlingo}
+    pred_len: 11
+    hist_len: 1
+    cut_bottom_quarter: True
+    use_commentary: False
+    use_qa: False
+    qa_augmentation: False
+    commentary_augmentation: False
+    img_augmentation: True
+    img_augmentation_prob: 0.5
+    img_shift_augmentation: True
+    img_shift_augmentation_prob: 0.5
+    use_safety_flag: False
+    skip_first_n_frames: 10
+    num_route_points: 20
+    route_as: target_point_command
+    use_lmdrive_commands: True
+    use_old_towns: True
+    use_town13: True
+    use_only_old_towns: False
+    use_1d_wps: False
+    on_policy_base_weight: 1.0
+    on_policy_sampling_scale: 0.0
+    on_policy_sampling_fraction: 0.05
+    on_policy_balance_routes: true
+    on_policy_stopped_weight: 0.0
+    on_policy_additive_corrections: true
+    on_policy_mistake_min_recovery_error: 0.0
+
+model:
+  teacher_ckpt: "${oc.env:SIMLINGO_TEACHER_CKPT,'/u/xhuang10/code/simlingo/simlingo_weights/simlingo/checkpoints/epoch=013.ckpt'}"
+  vision_model:
+    _target_: simlingo_base_training.models.encoder.custom_encoder.CustomTimmEncoderModel
+    variant: "eva02_base_patch14_448"
+    embed_dim: 512
+    freeze: False
+    target_h: 12
+    target_w: 24
+    use_global_img: False
+  language_model:
+    _target_: simlingo_base_training.models.language_model.llama.Llama
+    variant: tiny
+    lora: False
+  lr: 1e-6
+  vision_lr: 1e-6
+  weight_decay: 0.01
+  freeze_student_backbone: true
+  predict_route_as_wps: True
+  speed_wps_mode: "2d"
+  route_as: target_point
+  distill_gt_w: 1.0
+  distill_vision_w: 0.0
+  distill_query_w: 0.0
+  distill_waypoint_w: 0.2
+  distill_waypoint_on_policy_only: true
+  distill_waypoint_mistake_threshold: 0.5
+  distill_waypoint_normalize_by_batch: true
+  distill_waypoint_error_scale: 0.0
+  distill_waypoint_error_normalizer: 1.0
+  distill_waypoint_max_weight: 1.0
+
+max_epochs: 1
+seed: 42
+gpus: 1
+val_every_n_epochs: 1
+name: mistake_centered_custom_timm
+enable_wandb: true
+wandb_project: simlingo_base
+
+hydra:
+  run:
+    dir: outputs/${wandb_name}_${name}

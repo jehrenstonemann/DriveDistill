@@ -32,6 +32,7 @@ from team_code.agent_simlingo import (
 )
 from team_code.config_simlingo import GlobalConfig
 from team_code.nav_planner import LateralPIDController, RoutePlanner
+from team_code.on_policy_rollout import ClosedLoopRolloutRecorder
 from team_code.simlingo_utils import get_camera_extrinsics, get_camera_intrinsics, get_rotation_matrix, project_points
 
 try:
@@ -40,8 +41,8 @@ except ImportError:
     get_fp32_state_dict_from_zero_checkpoint = None
 
 
-DEBUG = False
-HD_VIZ = False
+DEBUG = os.environ.get("SIMLINGO_DEBUG", "1").lower() in {"1", "true", "yes"}
+HD_VIZ = os.environ.get("SIMLINGO_HD_VIZ", "0").lower() in {"1", "true", "yes"}
 USE_UKF = True
 
 
@@ -269,6 +270,20 @@ class SimlingoStudentAgent(LingoAgent):
             Path(self.save_path_img).mkdir(parents=True, exist_ok=True)
 
         self._student_driving_input = None
+        self.on_policy_recorder = None
+        on_policy_data_root = os.environ.get("SIMLINGO_ON_POLICY_DATA_ROOT")
+        if on_policy_data_root:
+            on_policy_run_id = os.environ.get("SIMLINGO_ON_POLICY_RUN_ID", f"student_{self.iter}")
+            route_id = Path(self.route_path).stem
+            self.on_policy_recorder = ClosedLoopRolloutRecorder(
+                data_root=on_policy_data_root,
+                run_id=on_policy_run_id,
+                route_id=route_id,
+                town=os.environ.get("TOWN", "TownOnPolicy"),
+                priority_scale=float(os.environ.get("SIMLINGO_ON_POLICY_PRIORITY_SCALE", "2.0")),
+                recovery_horizon=int(os.environ.get("SIMLINGO_ON_POLICY_RECOVERY_HORIZON", "10")),
+            )
+            print(f"[SimlingoStudent] Recording closed-loop rollout to {self.on_policy_recorder.route_dir}")
 
     @torch.inference_mode()
     def tick(self, input_data):
@@ -349,6 +364,10 @@ class SimlingoStudentAgent(LingoAgent):
         ego_target_point = t_u.inverse_conversion_2d(target_point[:2], result["gps"], result["compass"])
         ego_target_point_torch = torch.from_numpy(ego_target_point[np.newaxis]).to(self.device, dtype=torch.float32)
         ego_next_target_point = t_u.inverse_conversion_2d(next_target_point[:2], result["gps"], result["compass"])
+        on_policy_route = [
+            t_u.inverse_conversion_2d(route_point[:2], result["gps"], result["compass"]).tolist()
+            for route_point, _ in list(waypoint_route)[:20]
+        ]
 
         result["target_point"] = ego_target_point_torch
         self.target_points = None
@@ -390,6 +409,11 @@ class SimlingoStudentAgent(LingoAgent):
             "target_point": result["target_point"].to(_dt),
         }
 
+        result["on_policy_image_bgr"] = self.camera_for_viz.copy()
+        result["on_policy_target_points"] = [ego_target_point.tolist(), ego_next_target_point.tolist()]
+        result["on_policy_route"] = on_policy_route
+        result["on_policy_command"] = int(getattr(far_command, "value", far_command))
+        result["on_policy_next_command"] = int(getattr(next_far_command, "value", next_far_command))
         self.prompt_tp = prompt_tp
         self.prompt = prompt_tp
         return result
@@ -466,6 +490,25 @@ class SimlingoStudentAgent(LingoAgent):
         else:
             self.control = control
 
+        if self.on_policy_recorder is not None and self.step % self.config.data_save_freq == 0:
+            self.on_policy_recorder.record(
+                image_bgr=tick_data["on_policy_image_bgr"],
+                position=tick_data["gps"],
+                yaw=tick_data["compass"],
+                speed=float(gt_velocity.item()),
+                target_points=tick_data["on_policy_target_points"],
+                route=tick_data["on_policy_route"],
+                command=tick_data["on_policy_command"],
+                next_command=tick_data["on_policy_next_command"],
+                student_speed_waypoints=None if pred_speed_wps is None else pred_speed_wps[0].detach().cpu().numpy(),
+                student_route=None if pred_route is None else pred_route[0].detach().cpu().numpy(),
+                control={
+                    "steer": float(self.control.steer),
+                    "throttle": float(self.control.throttle),
+                    "brake": float(self.control.brake),
+                },
+            )
+
         metric_info = self.get_metric_info()
         self.metric_info[self.step] = metric_info
         if self.save_path_metric is not None and self.step % 1 == 0:
@@ -476,6 +519,9 @@ class SimlingoStudentAgent(LingoAgent):
         return control
 
     def destroy(self, results=None):
+        if self.on_policy_recorder is not None:
+            summary = self.on_policy_recorder.finalize()
+            print(f"[SimlingoStudent] Closed-loop rollout finalized: {summary}")
         if getattr(self, "model", None) is not None:
             del self.model
         if getattr(self, "config", None) is not None:
