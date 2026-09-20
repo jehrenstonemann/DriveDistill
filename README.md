@@ -29,6 +29,9 @@ The selected step-2,400 checkpoint achieved a mean driving score of **87.08**,
 Bench2Drive routes at traffic-manager seed 42. The guide describes the data,
 training objective, checkpoint selection, and evaluation needed to reproduce
 this result.
+Portable and NCSA-specific workflow launchers are organized under
+[scripts/](scripts/README.md); one-off historical experiment wrappers are not
+kept at the repository root.
 
 The separate Stage-2 commentary branch, its checkpoint composition, training,
 closed-loop inference, and latency protocol are documented in

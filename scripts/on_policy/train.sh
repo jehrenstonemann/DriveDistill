@@ -16,7 +16,7 @@ for name in "${required[@]}"; do
     fi
 done
 
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 python_bin="${SIMLINGO_PYTHON:-python}"
 experiment="${SIMLINGO_EXPERIMENT:-mistake_centered_native_long_custom_timm}"
 max_epochs="${SIMLINGO_MAX_EPOCHS:-12}"

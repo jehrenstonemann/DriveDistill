@@ -40,7 +40,8 @@ they are not a multi-seed performance estimate.
 The reported run used 30 collection routes, traffic-manager seeds 1 and 2, and
 obtained 59 valid route-seed rollouts: 9,686 frames, 8,329 trainable frames, and
 2,379 usable moving frames. The selection recipe is in
-`collect_mistake_centered.sh`: ten scenario families, three routes per family,
+`scripts/ncsa/on_policy/collect_mistake_centered.sh`: ten scenario families,
+three routes per family,
 selection seed 2027, and a fixed excluded-ID list. Keeping the XMLs makes that
 selection independent of later route-selector changes.
 
@@ -102,7 +103,9 @@ execution is not an expert target. Accepted correction errors are divided by the
 **full batch size**, so rare accepted rows have correspondingly smaller influence.
 The teacher's vision/query feature losses are disabled.
 
-The Delta launcher `train_step_matched_full_part1.sh` mounts all ten `part1`
+The portable entry point is `scripts/on_policy/train.sh`; it takes checkpoints,
+data roots, and output paths from `SIMLINGO_*` environment variables. The exact
+Delta launcher `scripts/ncsa/on_policy/train_step_matched_full_part1.sh` mounts all ten `part1`
 SquashFS shards as a data-only Apptainer overlay, validates the collected rollouts,
 and refuses to reuse an output directory. Its `smoke` mode runs two optimizer
 steps and writes a DeepSpeed checkpoint; its `train` mode caps the run at 3,600
@@ -115,13 +118,14 @@ run. The optional `max_steps`, `checkpoint_every_n_train_steps`, and
 when unset. Adapt the launcher's site-specific paths, SquashFS sizes, Slurm
 resources, and environment before rerunning it.
 
-Checkpoint selection used `evaluate_step_matched_screen.sh` on the three held-out
+Checkpoint selection used
+`scripts/ncsa/on_policy/evaluate_step_matched_screen.sh` on the three held-out
 route XMLs in `data/on_policy_routes/mistake_centered_screen` at seeds 1-5.
 `tools/select_step_matched_checkpoint.py` applied the predeclared highest-mean
 driving-score rule and selected step 2,400, which scored **91.4030** on that
 15-route-seed screen. The selection summary is stored locally at
 `eval_results/Bench2Drive/step_matched_full_part1_screen_selection.json` and is
-excluded from Git. `evaluate_step_matched_220.sh` evaluated the selected checkpoint
+excluded from Git. `scripts/ncsa/on_policy/evaluate_step_matched_220.sh` evaluated the selected checkpoint
 on all 220 routes at seed 42. The screen is a checkpoint-selection mechanism, not
 the reported 220-route benchmark.
 
@@ -152,7 +156,7 @@ python -u start_eval.py \
   --student-hydra-config simlingo_base_training/config/experiment/distill_custom_timm.yaml
 ```
 
-The Delta launcher `evaluate_step_matched_220.sh` records the exact local
+The Delta launcher `scripts/ncsa/on_policy/evaluate_step_matched_220.sh` records the exact local
 `start_eval.py` invocation. The final
 per-route outputs are stored locally under
 `eval_results/Bench2Drive/step_matched_full_part1_selected_220_seed42/` and are

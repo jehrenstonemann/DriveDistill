@@ -72,7 +72,7 @@ if [[ "${SIMLINGO_SQFS_MOUNTED:-0}" != "1" ]]; then
         --env SIMLINGO_SQFS_MOUNTED=1 \
         "${overlay_args[@]}" \
         "${SQFS_ROOT}/dataset_0.sqfs" \
-        /bin/bash "${REPO_ROOT}/train_step_matched_full_part1.sh" "${mode}"
+        /bin/bash "${REPO_ROOT}/scripts/ncsa/on_policy/train_step_matched_full_part1.sh" "${mode}"
 fi
 
 if [[ -e "${RUN_ROOT}" ]]; then
