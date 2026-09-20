@@ -2,6 +2,7 @@ import re
 from typing import Dict, Optional, Sequence, Tuple
 
 import torch
+from pytorch_lightning.utilities import rank_zero_only
 from torch import Tensor, nn
 from transformers.models.gemma.modeling_gemma import GemmaRMSNorm
 from transformers.models.llama.modeling_llama import LlamaRMSNorm
@@ -70,7 +71,13 @@ def configure_params_groups(model: nn.Module, param_groups: Sequence[ParamGroup]
                 no_decay_params.add(fpn)
 
     # validate that we considered every parameter
-    param_dict = {pn: p for pn, p in model.named_parameters()}
+    # Build param_dict from named_modules() so shared parameters appear under
+    # all module paths (named_parameters() would silently deduplicate them).
+    param_dict = {}
+    for mn, m in model.named_modules():
+        for pn, p in m.named_parameters():
+            fpn = f"{mn}.{pn}" if mn else pn
+            param_dict[fpn] = p
     inter_params = decay_params & no_decay_params
     union_params = decay_params | no_decay_params | not_trainable_params
     assert len(inter_params) == 0, f"parameters {inter_params} made it into both decay/no_decay sets!"
@@ -80,6 +87,7 @@ def configure_params_groups(model: nn.Module, param_groups: Sequence[ParamGroup]
     )
 
     union_params = set(not_trainable_params)
+    global_seen = set()  # cross-group tensor dedup
 
     # split decay/no decay params into separate param groups with different lr
     out = []
@@ -102,11 +110,21 @@ def configure_params_groups(model: nn.Module, param_groups: Sequence[ParamGroup]
             for pn in group_params_no_decay:
                 print(f"(NO_DECAY) {pn}")
         if len(group_params_decay) > 0:
-            out.append(
-                {'params': [param_dict[pn] for pn in group_params_decay], 'lr': pg.lr, 'weight_decay': pg.weight_decay}
-            )
+            unique = []
+            for pn in group_params_decay:
+                p = param_dict[pn]
+                if id(p) not in global_seen:
+                    unique.append(p); global_seen.add(id(p))
+            if unique:
+                out.append({'params': unique, 'lr': pg.lr, 'weight_decay': pg.weight_decay})
         if len(group_params_no_decay) > 0:
-            out.append({'params': [param_dict[pn] for pn in group_params_no_decay], 'lr': pg.lr, 'weight_decay': 0.0})
+            unique = []
+            for pn in group_params_no_decay:
+                p = param_dict[pn]
+                if id(p) not in global_seen:
+                    unique.append(p); global_seen.add(id(p))
+            if unique:
+                out.append({'params': unique, 'lr': pg.lr, 'weight_decay': 0.0})
 
         union_params.update(group_params_decay)
         union_params.update(group_params_no_decay)

@@ -1,0 +1,119 @@
+# Language distillation
+
+This repository supports the complete two-stage RT-VLA pipeline:
+
+1. train or select a compact driving student;
+2. freeze that driver and distill a separate commentary language model from
+   SimLingo.
+
+The implementation was integrated from `wangdefa/stack_ncsa` at revision
+`7f862a07e2e7501563770defdc1feb679cb1b31e`. Generated crash reports and
+machine-specific debug launchers from that branch are intentionally not part of
+the integration.
+
+## Architecture
+
+`LanguageDistillModel` freezes the Stage-1 driver. Its 512-dimensional vision
+tokens are compressed to 64 learned tokens by a two-layer Perceiver. Frozen
+driving-adaptor features and the compressed vision prefix are projected to the
+1,024-dimensional language space. A 14-layer `x-small-qwen` Llama then learns
+commentary with teacher forcing and optional KL targets from the SimLingo
+teacher. Generation uses a KV cache.
+
+The deployed runtime keeps driving and commentary separate. Driving actions are
+computed from the original, uncompressed Stage-1 vision tokens. The Perceiver
+path is used only to condition commentary. Enabling language therefore does not
+replace the driving path whose closed-loop score was validated.
+
+## Required inputs
+
+Large data and checkpoints are not committed to Git. Supply:
+
+- a Stage-1 driving student checkpoint (`SIMLINGO_STUDENT_CKPT`);
+- the frozen SimLingo teacher checkpoint (`SIMLINGO_TEACHER_CKPT`);
+- the SimLingo offline training corpus (`SIMLINGO_OFFLINE_DATA_PATH`);
+- its bucket metadata (`SIMLINGO_BUCKET_PATH`);
+- commentary labels mirroring the dataset's `data/simlingo/...` hierarchy
+  (`SIMLINGO_LANGUAGE_LABEL_ROOT`).
+
+The language checkpoint used for integration testing was
+`/work/hdd/bgpb/zhua/lang_distill/outputs/true_523/checkpoints/epoch=009.ckpt`.
+It is a DeepSpeed Stage-2 directory and is not included in the repository.
+
+## Training
+
+Set the required paths, activate the project environment, and run:
+
+```bash
+export SIMLINGO_STUDENT_CKPT=/path/to/driving/checkpoint
+export SIMLINGO_TEACHER_CKPT=/path/to/teacher/checkpoint
+export SIMLINGO_OFFLINE_DATA_PATH=/path/to/data/root
+export SIMLINGO_BUCKET_PATH=/path/to/buckets
+export SIMLINGO_LANGUAGE_LABEL_ROOT=/path/to/language/labels
+
+python -u -m simlingo_base_training.train_distill_language \
+  experiment=distill_language
+```
+
+Hydra overrides can change batch size, GPU count, maximum steps, checkpoint
+frequency, KL weights, and Perceiver dimensions. Keep the architecture in the
+checked-in configuration when loading the reported epoch-9 checkpoint.
+
+## Closed-loop inference
+
+`start_eval.py` accepts both checkpoints. For example:
+
+```bash
+python -u start_eval.py \
+  --mode student \
+  --out-root /path/to/eval_results \
+  --route-path leaderboard/data/bench2drive_split \
+  --checkpoint /path/to/driving/checkpoint \
+  --language-checkpoint /path/to/language/checkpoint \
+  --language-max-new-tokens 20 \
+  --language-attention sdpa \
+  --seeds 42
+```
+
+The agent records the most recent generated commentary in its metric JSON. With
+no `--language-checkpoint`, the existing vision-only agent behavior is unchanged.
+
+## Inference benchmark
+
+The reproducible benchmark accepts a recorded CARLA frame and measurement:
+
+```bash
+python -u tools/benchmark_on_policy_language_inference.py \
+  --driving-checkpoint /path/to/driving/checkpoint \
+  --language-checkpoint /path/to/language/checkpoint \
+  --driving-config simlingo_base_training/config/experiment/distill_custom_timm.yaml \
+  --sample-rgb /path/to/rgb/0050.jpg \
+  --sample-measurement /path/to/measurements/0050.json.gz \
+  --max-new-tokens 20 \
+  --attention-implementation sdpa \
+  --output /path/to/result.json
+```
+
+On an NVIDIA A100-SXM4-40GB, the integrated step-2,400 on-policy driver plus
+epoch-9 language checkpoint measured **26.18 ms/frame** for vision-only
+inference and **226.01 ms/frame** for driving-preserving vision+language
+inference. These
+numbers time synchronized GPU-resident model execution and exclude image decode,
+host-to-device transfer, PID control, and CARLA. The language number generates
+20 tokens. The original RT-VLA and step-2,400 vision checkpoints measured 29.20
+and 29.02 ms respectively under a separate same-GPU eager-attention control
+harness, confirming that on-policy weight updates do not materially change
+architecture latency. Absolute timings should only be compared within the same
+hardware and profiler protocol.
+
+## Validation boundaries
+
+The step-2,400 driving checkpoint scored 87.0761 on the 220-route, seed-42
+vision-only benchmark. The integrated runtime preserves that action-computation
+path, but a complete Vision+Language table row should still report its own
+closed-loop run and commentary-quality evaluation. In the checkpoint smoke test,
+the direct vision-only and language-enabled speed-waypoint and route tensors had
+a maximum absolute difference of exactly 0.0. The epoch-9 language weights
+were trained with an earlier frozen Stage-1 student; replacing that student with
+step 2,400 is supported for inference, but its commentary quality must be
+measured rather than assumed.

@@ -343,6 +343,17 @@ def parse_args():
         help="Optional Hydra config passed to the student evaluation agent.",
     )
     parser.add_argument(
+        "--language-checkpoint",
+        default=None,
+        help="Optional Stage-2 language checkpoint; enables commentary without changing the driving policy path.",
+    )
+    parser.add_argument("--language-max-new-tokens", type=int, default=20)
+    parser.add_argument(
+        "--language-attention",
+        choices=["eager", "sdpa"],
+        default="sdpa",
+    )
+    parser.add_argument(
         "--agent-debug",
         action="store_true",
         help="Enable student overlay images for diagnostic runs.",
@@ -385,6 +396,19 @@ def main():
         if args.mode != "student":
             raise ValueError("--student-hydra-config is only valid with --mode student.")
         cfg["extra_env"]["SIMLINGO_BASE_HYDRA_CONFIG"] = args.student_hydra_config
+    if args.language_checkpoint is not None:
+        if args.mode != "student":
+            raise ValueError("--language-checkpoint is only valid with --mode student.")
+        if args.language_max_new_tokens < 1:
+            raise ValueError("--language-max-new-tokens must be positive.")
+        cfg["agent"] = "simlingo_student_language"
+        cfg["extra_env"].update(
+            {
+                "SIMLINGO_LANGUAGE_CKPT": args.language_checkpoint,
+                "SIMLINGO_LANGUAGE_MAX_NEW_TOKENS": str(args.language_max_new_tokens),
+                "SIMLINGO_LANGUAGE_ATTENTION": args.language_attention,
+            }
+        )
     if args.on_policy_data_root is not None:
         if args.mode != "student":
             raise ValueError("--on-policy-data-root is only valid with --mode student.")

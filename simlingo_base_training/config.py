@@ -60,6 +60,7 @@ class DrivingModelConfig:
     predict_route_as_wps: bool = False
     speed_as_input: bool = True
     new_layer_norm_minmax: bool = False
+    route_as: str = 'target_point'
 
     _target_: str = "simlingo_base_training.models.driving.DrivingModel"
 
@@ -96,16 +97,60 @@ class DistillDrivingModelConfig(DrivingModelConfig):
 
 
 @dataclass
+class DistillLanguageModelConfig(DrivingModelConfig):
+    # Retained for compatibility with the epoch-9 Hydra configuration. The
+    # deployed commentary model is separate from the driving LLM.
+    enable_language: bool = False
+
+    # Stage 1 checkpoint to load and freeze
+    stage1_ckpt: str = ""  # path to Stage 1 .ckpt file or DeepSpeed dir
+
+    # Separate language LLM for commentary generation
+    lang_llm: Any = None  # instantiated via Hydra
+
+    # Perceiver Resampler to compress vision tokens
+    use_perceiver: bool = False
+    perceiver_num_queries: int = 64
+    perceiver_num_layers: int = 1
+
+    # KL distillation (teacher-forcing, with GT text alignment)
+    use_kl_distill: bool = False
+    kl_temperature: float = 1.0
+    kl_loss_weight: float = 1.0
+
+    # On-policy KL distillation (student rollouts, no GT needed)
+    on_policy_kl: bool = False
+    on_policy_kl_temperature: float = 1.0
+    on_policy_kl_weight: float = 1.0
+    on_policy_max_new_tokens: int = 30
+
+    # Override: Stage 2 does not need teacher model
+    teacher_ckpt: str = ""
+
+    # Stage 2 checkpoint to load lang_llm/proj/perceiver weights
+    stage2_ckpt: str = ""
+
+    # Override defaults for language-only training
+    distill_gt_w: float = 0.0
+    distill_vision_w: float = 0.0
+    distill_query_w: float = 0.0
+    distill_waypoint_w: float = 0.0
+
+    _target_: str = "simlingo_base_training.models.distill_language.LanguageDistillModel"
+
+
+@dataclass
 class DrivingDataModuleConfig:
     batch_size: int = 16
     num_workers: int = 10
-    data_path: str = "database/simlingo"
+    data_path: Any = "database/simlingo"
     bucket_path: str = "database/bucketsv2_simlingo"
     encoder: str = "llavanext" # "resnet"
     train_partitions: Optional[Dict[str, float]] = None
     cut_bottom_quarter: bool = False
 
     use_global_img: bool = False
+    use_commentary: bool = False
 
     skip_first_n_frames: int = 10
     pred_len: int = 11 # including the current time step
@@ -144,6 +189,7 @@ class TrainConfig:
     submit: bool = True  # whether to checkpoint and submit the model during training
     fp16_loss_scale: float = 32.0 # 0.0 means dynamic loss scaling, only used with deepspeed
 
+    output_root: str = "${hydra:runtime.cwd}"   # 默认 repo 根目录
     enable_wandb: bool = True
     wandb_project: Optional[str] = "simlingo_base"
     if debug:
@@ -175,6 +221,7 @@ def register_configs():
     cs.store(group="data_module", name="driving", node=DrivingDataModuleConfig)
     cs.store(group="model", name="driving", node=DrivingModelConfig)
     cs.store(group="model", name="distill", node=DistillDrivingModelConfig)
+    cs.store(group="model", name="distill_lang", node=DistillLanguageModelConfig)
     cs.store(group="model/vision_model", name="llavanext", node=LLaVAnextEncoderConfig)
     cs.store(group="model/vision_model", name="resnet", node=ResnetEncoderConfig)
     cs.store(group="model/vision_model", name="custom_timm", node=CustomTimmEncoderConfig)

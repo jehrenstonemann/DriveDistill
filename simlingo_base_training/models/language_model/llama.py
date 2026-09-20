@@ -37,6 +37,9 @@ CONFIGS: Dict[str, Dict[str, Any]] = {
         mlp_type="gelu_new",
         parallel_attn_mlp=True,
     ),
+    "x-small-qwen": dict(num_hidden_layers=14, num_attention_heads=8,
+        hidden_size=1024, intermediate_size=4096,
+        vocab_size=151655, tie_word_embeddings=True),
 }
 
 
@@ -45,27 +48,39 @@ class Llama(nn.Module):
         super().__init__()
 
         config_overrides = CONFIGS[variant].copy()
-
         configuration = LlamaConfig(**config_overrides)
-
-        # Initializing a model from the llama-7b style configuration
         self.model = LlamaModel(configuration)
-        self.tokenizer = AutoTokenizer.from_pretrained("NousResearch/Llama-2-7b-hf")
-        self.model.embed_tokens = None 
-        # self.model.base_model.embed_tokens = None
+        if variant == "x-small-qwen":
+            self.tokenizer = AutoTokenizer.from_pretrained(
+                "OpenGVLab/InternVL2-1B", trust_remote_code=True
+            )
+            if self.tokenizer.bos_token is None:
+                self.tokenizer.bos_token = "<|im_start|>"
+                self.tokenizer.bos_token_id = self.tokenizer.convert_tokens_to_ids("<|im_start|>")
+            self.lm_head = nn.Linear(
+                self.model.config.hidden_size,
+                self.model.config.vocab_size,
+                bias=False,
+            )
+            self.lm_head.weight = self.model.embed_tokens.weight
+        else:
+            # Driving variants consume embeddings only. Preserve their original
+            # checkpoint schema by not registering vocabulary-sized weights.
+            self.tokenizer = AutoTokenizer.from_pretrained("NousResearch/Llama-2-7b-hf")
+            self.model.embed_tokens = None
+            self.lm_head = None
+
         if self.tokenizer.pad_token is None:
             self.tokenizer.pad_token = self.tokenizer.eos_token
 
         if lora:
-            from peft import get_peft_model
-            from peft import LoraConfig, TaskType
-
+            from peft import LoraConfig, get_peft_model
             peft_config = LoraConfig(
-                inference_mode=False, 
-                r=16, 
-                lora_alpha=32, 
+                inference_mode=False,
+                r=16,
+                lora_alpha=32,
                 lora_dropout=0.1,
-                target_modules="all-linear"
+                target_modules="all-linear",
             )
             self.model = get_peft_model(self.model, peft_config)
             self.model.print_trainable_parameters()
@@ -74,6 +89,9 @@ class Llama(nn.Module):
         self.hidden_size = self.model.config.hidden_size
         self.max_position_embeddings = self.model.config.max_position_embeddings
 
+    @property
+    def dtype(self):
+        return next(self.model.parameters()).dtype
 
     def forward(self,
         embeddings: Tensor,
@@ -86,10 +104,36 @@ class Llama(nn.Module):
             attention_mask=attention_mask,
             output_hidden_states=True,
             return_dict=return_dict
-        )#.last_hidden_state
+        )
         outputs = outputs.hidden_states[-1]
 
         return outputs
+
+    def forward_with_logits(self,
+        embeddings: Tensor,
+        attention_mask: Tensor = None,
+    ):
+        """Returns (hidden_states, logits). logits = lm_head(hidden)."""
+        outputs = self.model(
+            inputs_embeds=embeddings,
+            attention_mask=attention_mask,
+            output_hidden_states=True,
+            return_dict=True,
+        )
+        hidden = outputs.hidden_states[-1]
+        logits = self.lm_head(hidden)
+        return hidden, logits
+
+    def forward_with_cache(self, embeddings, past_key_values=None):
+        """Forward that returns (hidden_states_last_layer, past_key_values)."""
+        outputs = self.model(
+            inputs_embeds=embeddings,
+            past_key_values=past_key_values,
+            use_cache=True,
+            output_hidden_states=True,
+            return_dict=True
+        )
+        return outputs.hidden_states[-1], outputs.past_key_values
 
     def sample_categorical(
         self,
@@ -117,7 +161,6 @@ class Llama(nn.Module):
         if top_p is not None:
             sorted_logits, sorted_indices = torch.sort(logits, descending=True, dim=-1)
             cumulative_probs = torch.softmax(sorted_logits, dim=-1).cumsum(dim=-1)
-            # Shift the indices to the right to keep also the first token above the threshold
             mask = (cumulative_probs > top_p).roll(shifts=1, dims=-1)
             mask[..., 0] = False
             logits[mask.gather(-1, sorted_indices.argsort(-1))] = -float("inf")
@@ -140,12 +183,12 @@ class Llama(nn.Module):
     ) -> Tuple[Tensor, int]:
 
         if input_embed_matrix is None:
-            if self.embed_tokens is None:
+            if self.model.embed_tokens is None:
                 raise ValueError(
                     "No input embeddings available because the model doesn't define a vocab. "
                     "Please provide input_embed_matrix. "
                 )
-            input_embed_matrix = self.embed_tokens.weight
+            input_embed_matrix = self.model.embed_tokens.weight
         if logit_matrix is None:
             if self.lm_head is None:
                 raise ValueError(
@@ -153,38 +196,33 @@ class Llama(nn.Module):
                     "Please provide logit_matrix. "
                 )
             logit_matrix = self.lm_head.weight
-        # We generate tokens up to the eos token id if provided. If not provided, we generate until the end.
-        # If no eos token id is provided, use -1 instead, so we will never stop generating until 'new_token'.
+
         sampled_tokens = torch.empty((input_embeds.size(0), max_new_tokens), device=input_embeds.device, dtype=torch.long)
         if eos_token_id is not None:
             sampled_tokens.fill_(eos_token_id)
 
-        # we start with all sequences left to complete
+        # Step 0: first forward on the full prefix, get KV cache
+        hidden0, past_key_values = self.forward_with_cache(embeddings=input_embeds)
+        last_hidden_state = hidden0[:, -1]
+
         incomplete_seq_mask = torch.ones(input_embeds.size(0), dtype=torch.bool, device=input_embeds.device)
         for i in range(max_new_tokens):
-            outputs = self.forward(embeddings=input_embeds)
-            last_hidden_state = outputs[:, -1]
-
-            # sample the next token
             logits = F.linear(last_hidden_state, logit_matrix)
             next_token = self.sample_categorical(
                 logits, temperature=temperature, top_k=top_k, top_p=top_p, restrict_tokens=restrict_tokens
             )
-            x = F.embedding(next_token.unsqueeze(1), input_embed_matrix)
-
-            input_embeds = torch.cat([input_embeds, x], dim=1)
-            attn_mask = None
-
-            # only update sequences where we haven't predicted the eos token before
             sampled_tokens[incomplete_seq_mask, i] = next_token[incomplete_seq_mask]
 
             if eos_token_id is not None:
-                # only update the mask of incomplete sequences and stop early if an eos token id is provided.
                 incomplete_seq_mask = sampled_tokens[:, i] != eos_token_id
                 if not incomplete_seq_mask.any():
-                    # finished all sequences, early exit
                     sampled_tokens = sampled_tokens[:, : i + 1]
                     break
+
+            # Step i+1: forward only the new token with KV cache
+            x = F.embedding(next_token.unsqueeze(1), input_embed_matrix)
+            hidden, past_key_values = self.forward_with_cache(embeddings=x, past_key_values=past_key_values)
+            last_hidden_state = hidden[:, -1]
 
         return sampled_tokens, input_embeds
 

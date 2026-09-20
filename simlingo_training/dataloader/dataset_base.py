@@ -183,6 +183,9 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
                     run_id_path = Path(run_id)
                     run_id_parent = run_id_path.parent
                     run_id_name = run_id_path.name
+                    # Use only the suffix after 'data/simlingo/' as the key so that
+                    # absolute multi-directory data_paths match correctly regardless
+                    # of their top-level prefix.
                     parent_str = str(run_id_parent)
                     _marker = 'data/simlingo/'
                     if _marker in parent_str:
@@ -198,7 +201,11 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
         # route_dirs = glob.glob(f"{repo_path}/" + self.data_path + '/data/simlingo/*/*/*/Town*')
         # print(f'Found {len(route_dirs)} routes in {repo_path + self.data_path}')
         
-        data_paths = [self.data_path] if isinstance(self.data_path, str) else list(self.data_path)
+        # eval 模式下可用 eval_data_path 单独指定图像/measurements 目录
+        if evaluation and getattr(self, 'eval_data_path', ''):
+            data_paths = [self.eval_data_path] if isinstance(self.eval_data_path, str) else list(self.eval_data_path)
+        else:
+            data_paths = [self.data_path] if isinstance(self.data_path, str) else list(self.data_path)
         route_dirs = []
         for dp in data_paths:
             base_dp = dp if os.path.isabs(dp) else os.path.join(repo_path, dp)

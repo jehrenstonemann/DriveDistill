@@ -21,6 +21,10 @@ from PIL import Image, ImageDraw
 import team_code.transfuser_utils as t_u
 from scenario_logger import ScenarioLogger
 from simlingo_base_training.utils.custom_types import DrivingInput as StudentDrivingInput
+from simlingo_base_training.models.language_runtime import (
+    LanguageRuntime,
+    driving_and_language_forward,
+)
 from team_code.agent_simlingo import (
     LingoAgent,
     bicycle_model_forward,
@@ -208,6 +212,23 @@ class SimlingoStudentAgent(LingoAgent):
             print(f"[SimlingoStudent] load_state_dict unexpected ({len(unexpected)}): {unexpected[:8]}…")
 
         self.model.eval()
+        self.language_runtime = None
+        self.latest_commentary = None
+        language_checkpoint = os.environ.get("SIMLINGO_LANGUAGE_CKPT", "").strip()
+        if language_checkpoint:
+            attention = os.environ.get("SIMLINGO_LANGUAGE_ATTENTION", "sdpa")
+            self.language_runtime = LanguageRuntime.from_checkpoint(
+                language_checkpoint,
+                self.device,
+                attention_implementation=attention,
+            )
+            self.language_max_new_tokens = int(
+                os.environ.get("SIMLINGO_LANGUAGE_MAX_NEW_TOKENS", "20")
+            )
+            print(
+                "[SimlingoStudent] Language commentary enabled: "
+                f"{language_checkpoint} ({self.language_max_new_tokens} tokens)"
+            )
         ckpt_name = Path(self.config_path).name
         self.iter = ckpt_name.replace("epoch=", "").replace(".ckpt", "") if "epoch=" in ckpt_name else ckpt_name
         self.session = "simlingo_student"
@@ -432,7 +453,16 @@ class SimlingoStudentAgent(LingoAgent):
         tick_data = self.tick(input_data)
 
         model_input = StudentDrivingInput(**self._student_driving_input)
-        pred_speed_wps, pred_route = self.model(model_input)
+        if self.language_runtime is None:
+            pred_speed_wps, pred_route = self.model(model_input)
+        else:
+            pred_speed_wps, pred_route, sampled = driving_and_language_forward(
+                self.model,
+                self.language_runtime,
+                model_input,
+                max_new_tokens=self.language_max_new_tokens,
+            )
+            self.latest_commentary = self.language_runtime.decode(sampled)[0]
         pred_speed_wps = pred_speed_wps.float() if pred_speed_wps is not None else None
         pred_route = pred_route.float() if pred_route is not None else None
 
@@ -510,6 +540,8 @@ class SimlingoStudentAgent(LingoAgent):
             )
 
         metric_info = self.get_metric_info()
+        if self.latest_commentary is not None:
+            metric_info["commentary"] = self.latest_commentary
         self.metric_info[self.step] = metric_info
         if self.save_path_metric is not None and self.step % 1 == 0:
             outfile = open(f"{self.save_path_metric}/metric_info.json", "w")
@@ -524,5 +556,7 @@ class SimlingoStudentAgent(LingoAgent):
             print(f"[SimlingoStudent] Closed-loop rollout finalized: {summary}")
         if getattr(self, "model", None) is not None:
             del self.model
+        if getattr(self, "language_runtime", None) is not None:
+            del self.language_runtime
         if getattr(self, "config", None) is not None:
             del self.config

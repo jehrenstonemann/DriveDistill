@@ -76,7 +76,18 @@ class Data_Eval(BaseDataset):  # pylint: disable=locally-disabled, invalid-name
         commentary_exists = False
         commentary = ''
         if self.use_commentary:
-            commentary_file_path = measurement_file_current.replace('measurements', 'commentary').replace('data/', 'commentary/') # TODO: move to config
+            commentary_root = getattr(self, 'commentary_root', '')
+            if commentary_root:
+                _marker = 'data/simlingo/'
+                idx = measurement_file_current.find(_marker)
+                if idx != -1:
+                    rel = measurement_file_current[idx + len(_marker):]
+                    rel = rel.replace('measurements', 'commentary')
+                    commentary_file_path = f"{commentary_root}/commentary/simlingo/{rel}"
+                else:
+                    commentary_file_path = measurement_file_current.replace('measurements', 'commentary')
+            else:
+                commentary_file_path = measurement_file_current.replace('measurements', 'commentary').replace('data/', 'commentary/')
             try:
                 with gzip.open(commentary_file_path, 'rt') as f:
                     commentary_file = ujson.load(f)
@@ -108,7 +119,18 @@ class Data_Eval(BaseDataset):  # pylint: disable=locally-disabled, invalid-name
         qa_exists = False
         qa_chosen = None
         if self.use_qa:
-            qa_path = measurement_file_current.replace('measurements', 'vqa').replace('data/', 'drivelm/')
+            vqa_root = getattr(self, 'vqa_root', '')
+            if vqa_root:
+                _marker = 'data/simlingo/'
+                idx = measurement_file_current.find(_marker)
+                if idx != -1:
+                    rel = measurement_file_current[idx + len(_marker):]
+                    rel = rel.replace('measurements', 'vqa')
+                    qa_path = f"{vqa_root}/drivelm/simlingo/{rel}"
+                else:
+                    qa_path = measurement_file_current.replace('measurements', 'vqa')
+            else:
+                qa_path = measurement_file_current.replace('measurements', 'vqa').replace('data/', 'drivelm/')
             try:
                 with gzip.open(qa_path, 'rt') as f:
                     qa = ujson.load(f)

@@ -30,6 +30,10 @@ Bench2Drive routes at traffic-manager seed 42. The guide describes the data,
 training objective, checkpoint selection, and evaluation needed to reproduce
 this result.
 
+The separate Stage-2 commentary branch, its checkpoint composition, training,
+closed-loop inference, and latency protocol are documented in
+[LANGUAGE_DISTILLATION.md](LANGUAGE_DISTILLATION.md).
+
 ## 6-minute summary <a name="summary"></a> 
 
 [<img src="assets/thumbnail.png" width="100%">](https://youtu.be/Mpbnz2AKaNA?si=qdQfhGIwnCbtD2DQ)

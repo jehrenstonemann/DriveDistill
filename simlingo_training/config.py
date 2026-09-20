@@ -43,6 +43,7 @@ class DrivingModelConfig:
 @dataclass
 class DatasetBaseConfig:
     data_path: str = "/home/katrinrenz/coding/wayve_carla/database/expertv3_2*"
+    eval_data_path: str = ""   # 单独指定 eval 时图像/measurements 的根目录，空则复用 data_path
     bucket_path: str = "data/buckets"
 
     cut_bottom_quarter: bool = False
@@ -50,6 +51,8 @@ class DatasetBaseConfig:
 
     use_commentary: bool = False
     use_qa: bool = False
+    commentary_root: str = ""   # 独立 commentary 目录根路径
+    vqa_root: str = ""          # 独立 VQA 目录根路径
     qa_augmentation: bool = True
     commentary_augmentation: bool = True
     use_old_towns: bool = False
