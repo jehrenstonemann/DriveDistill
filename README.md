@@ -21,9 +21,14 @@ SimLingo is a Vision-Language-Action (VLA) model that achieves state-of-the-art 
 
 This repository is based on [Carla Garage](https://github.com/autonomousvision/carla_garage) and includes the PDM-lite expert, data collection code, language label generation, dreaming data generation, training of the base and final model, and evaluation of closed-loop driving and the language capabilities.
 
-An experimental **on-policy trajectory distillation** extension for correcting a
-student's closed-loop driving mistakes is documented in
+The **on-policy trajectory distillation** addition for correcting a student's
+closed-loop driving mistakes is documented in
 [ON_POLICY_TRAJECTORY_DISTILLATION.md](ON_POLICY_TRAJECTORY_DISTILLATION.md).
+The selected step-2,400 checkpoint achieved a mean driving score of **87.08**,
+99.48% route completion, and 0.8726 infraction penalty across all 220
+Bench2Drive routes at traffic-manager seed 42. The guide describes the data,
+training objective, checkpoint selection, and evaluation needed to reproduce
+this result.
 
 ## 6-minute summary <a name="summary"></a> 
 

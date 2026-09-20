@@ -84,6 +84,7 @@ class DistillDrivingModelConfig(DrivingModelConfig):
     freeze_student_backbone: bool = False
     train_student_waypoint_head_only: bool = False
     max_relative_head_drift: float = 0.0
+    scheduler_total_steps: Optional[int] = None
 
     # Override defaults for distillation training
     lr: float = 3e-5
@@ -154,7 +155,8 @@ class TrainConfig:
         wandb_name: Optional[str] = f"{time.strftime('%Y_%m_%d_%H_%M_%S')}"
     
 
-    # max_steps: int = 100_000
+    max_steps: int = -1
+    checkpoint_every_n_train_steps: Optional[int] = None
     max_epochs: int = 20
     precision: str = "16-mixed"
     strategy: str = "deepspeed_stage_2" # deepspeed_stage_2 ddp

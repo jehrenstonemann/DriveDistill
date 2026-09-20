@@ -83,6 +83,7 @@ class DistillDrivingModel(pl.LightningModule):
         weight_decay: float = 0.1,
         betas: Tuple[float, float] = (0.9, 0.999),
         pct_start: float = 0.05,
+        scheduler_total_steps: Optional[int] = None,
         speed_wps_mode: str = "2d",
         predict_route_as_wps: bool = True,
         speed_as_input: bool = True,
@@ -205,6 +206,7 @@ class DistillDrivingModel(pl.LightningModule):
         self.weight_decay = weight_decay
         self.betas       = betas
         self.pct_start   = pct_start
+        self.scheduler_total_steps = scheduler_total_steps
 
     # ------------------------------------------------------------------ #
     # Teacher loading
@@ -745,11 +747,15 @@ class DistillDrivingModel(pl.LightningModule):
             betas=self.betas,
         )
         lrs = [pg["lr"] for pg in optimizer.param_groups]
-        max_steps = (
-            self.trainer.estimated_stepping_batches
-            if self.trainer.max_steps == -1
-            else self.trainer.max_steps
-        )
+        max_steps = self.scheduler_total_steps
+        if max_steps is None:
+            max_steps = (
+                self.trainer.estimated_stepping_batches
+                if self.trainer.max_steps == -1
+                else self.trainer.max_steps
+            )
+        if max_steps < 1 or (self.trainer.max_steps != -1 and max_steps < self.trainer.max_steps):
+            raise ValueError("scheduler_total_steps must cover every requested optimizer step.")
         scheduler = torch.optim.lr_scheduler.OneCycleLR(
             optimizer, max_lr=lrs, total_steps=max_steps, pct_start=self.pct_start
         )

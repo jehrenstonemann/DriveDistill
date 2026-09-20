@@ -1,4 +1,4 @@
-# On-policy trajectory distillation (experimental)
+# On-policy trajectory distillation
 
 This extension targets mistakes at states visited by a driving student in closed-loop
 CARLA. The student first drives and records observations. During subsequent training,
@@ -7,13 +7,15 @@ waypoints. The student learns from teacher disagreement on selected on-policy st
 while still learning the original ground-truth objective on an offline dataset. The
 teacher is **not** run inside CARLA during data collection.
 
-This is an experimental method, not a claim of established improvement. In the
-ControlLoss-anchor experiment, the on-policy student's driving-score difference from
-the original student was +0.7511 on 219 paired Bench2Drive routes (seed 42), with a
-paired bootstrap 95% confidence interval of [-1.8486, +3.3265]. One baseline route
-was missing after a CARLA crash, so it was excluded rather than scored as zero. A
-full-part1-anchor comparison is still in progress; do not infer its outcome from the
-ControlLoss result.
+## Result
+
+The student checkpoint at **optimizer step 2,400** achieved a mean driving score
+of **87.0761** across all 220 Bench2Drive routes at traffic-manager seed 42. Its
+mean route completion was **99.4798%** and mean infraction penalty was **0.8726**.
+All 220 routes produced valid results: 214 finished with status `Completed`, six
+ended with `Failed - Agent deviated from the route`, and none failed due to
+infrastructure errors. These are observed results for this checkpoint and seed;
+they are not a multi-seed performance estimate.
 
 ## Requirements and inputs
 
@@ -24,10 +26,10 @@ ControlLoss result.
   named `epoch=015.ckpt`) and the frozen SimLingo teacher checkpoint (a directory
   named `epoch=013.ckpt`). The former is not included in this repository. Record their
   source revisions and SHA-256 manifests before running.
-- Supply an offline dataset path readable by SimLingo's dataloader. The initial
-  experiment used a 171-route `ControlLoss` subset, **not** the complete
-  dataset. The full-data comparison uses all ten `part1` SquashFS training shards;
-  `part2` is held out and is never a training input. See the upstream
+- Supply an offline dataset path readable by SimLingo's dataloader. The reported
+  checkpoint trained from a shuffled sample drawn across **all ten `part1`
+  SquashFS training shards**; it did not traverse every offline sample. `part2`
+  was held out and was never a training input. See the upstream
   [dataset instructions](https://github.com/RenzKa/simlingo#dataset-download) and
   [dataset licence](https://github.com/RenzKa/simlingo/blob/main/LICENCE_Dataset)
   before downloading or redistributing data or model parameters.
@@ -35,7 +37,7 @@ ControlLoss result.
   `leaderboard/data/bench2drive_split` define the evaluation routes. The 30 selected
   collection route XMLs are under `data/on_policy_routes/mistake_centered_collection`.
 
-The exact experiment used 30 collection routes, traffic-manager seeds 1 and 2, and
+The reported run used 30 collection routes, traffic-manager seeds 1 and 2, and
 obtained 59 valid route-seed rollouts: 9,686 frames, 8,329 trainable frames, and
 2,379 usable moving frames. The selection recipe is in
 `collect_mistake_centered.sh`: ten scenario families, three routes per family,
@@ -81,11 +83,11 @@ Use a fresh data root or a distinct run ID to preserve earlier rollouts.
 
 ## Training
 
-The checked-in `mistake_centered_native_long_custom_timm` experiment uses:
+The step-2,400 training run uses:
 
 | Component | Setting |
 |---|---|
-| Offline stream | Every eligible offline sample once per epoch; 99% routes train, 1% validation |
+| Offline stream | Shuffled draw across all ten `part1` shards; 99% routes train, 1% validation |
 | Correction stream | Weighted with replacement to form 5% of each resulting training epoch |
 | Eligibility | Recovery error >= 0.5; stopped frames (`speed < 0.1`) get zero weight; balance by route |
 | Correction target | Frozen teacher's native speed and route waypoints on the stored student observations |
@@ -100,67 +102,71 @@ execution is not an expert target. Accepted correction errors are divided by the
 **full batch size**, so rare accepted rows have correspondingly smaller influence.
 The teacher's vision/query feature losses are disabled.
 
-Run the portable entry point **inside an allocated GPU job**, after activating the
-Python environment:
+The Delta launcher `train_step_matched_full_part1.sh` mounts all ten `part1`
+SquashFS shards as a data-only Apptainer overlay, validates the collected rollouts,
+and refuses to reuse an output directory. Its `smoke` mode runs two optimizer
+steps and writes a DeepSpeed checkpoint; its `train` mode caps the run at 3,600
+optimizer updates and checkpoints every 1,200 updates. The run used a shuffled
+prefix from the 993,115 eligible offline samples across all ten shards, with a
+5% weighted on-policy correction stream. Batch size was six. The OneCycleLR
+scheduler was configured for 43,296 total steps, not compressed into the short
+run. The optional `max_steps`, `checkpoint_every_n_train_steps`, and
+`model.scheduler_total_steps` settings leave existing training behavior unchanged
+when unset. Adapt the launcher's site-specific paths, SquashFS sizes, Slurm
+resources, and environment before rerunning it.
+
+Checkpoint selection used `evaluate_step_matched_screen.sh` on the three held-out
+route XMLs in `data/on_policy_routes/mistake_centered_screen` at seeds 1-5.
+`tools/select_step_matched_checkpoint.py` applied the predeclared highest-mean
+driving-score rule and selected step 2,400, which scored **91.4030** on that
+15-route-seed screen. The selection summary is stored locally at
+`eval_results/Bench2Drive/step_matched_full_part1_screen_selection.json` and is
+excluded from Git. `evaluate_step_matched_220.sh` evaluated the selected checkpoint
+on all 220 routes at seed 42. The screen is a checkpoint-selection mechanism, not
+the reported 220-route benchmark.
+
+Only the step-2,400 DeepSpeed directory was retained under
+`/projects/bgpb/xhuang10/simlingo_mistake_centered/step_matched_full_part1/train/checkpoints/`.
+The smoke checkpoint, other checkpoint snapshots, duplicate `last.ckpt`, and raw
+screen outputs were removed as intermediates. Re-running checkpoint selection
+requires regenerating its inputs; the JSON selection report preserves aggregate
+screen scores but not per-route screen evidence.
+
+## 220-route evaluation
+
+The reported evaluation used the 220 route XMLs under
+`leaderboard/data/bench2drive_split`, traffic-manager seed 42, and
+`simlingo_base_training/config/experiment/distill_custom_timm.yaml`. To run the
+selected checkpoint without any earlier benchmark outputs, use a fresh output
+directory and adapt the Slurm settings for your cluster:
 
 ```bash
-export SIMLINGO_STUDENT_CKPT=/path/to/student/epoch=015.ckpt
-export SIMLINGO_TEACHER_CKPT=/path/to/teacher/epoch=013.ckpt
-export SIMLINGO_OFFLINE_DATA_PATH=/path/to/offline/root
-export SIMLINGO_MISTAKE_DATA_ROOT=/path/to/collected/rollouts/root
-export SIMLINGO_RUN_ROOT=/path/to/new/output/run
-export SIMLINGO_MAX_EPOCHS=12
-bash train_on_policy_distillation.sh
+python -u start_eval.py \
+  --mode student \
+  --out-root "$EVAL_RESULTS" \
+  --route-path leaderboard/data/bench2drive_split \
+  --checkpoint "$STEP_2400_CKPT" \
+  --partition "$SLURM_PARTITION" --account "$SLURM_ACCOUNT" \
+  --slurm-time 02:00:00 --slurm-mem 40gb \
+  --max-parallel-jobs 9 --tries 3 --seeds 42 \
+  --student-hydra-config simlingo_base_training/config/experiment/distill_custom_timm.yaml
 ```
 
-The script validates the collected dataset and refuses to reuse an output directory.
-Its defaults reproduce the ControlLoss-anchor training configuration when
-`SIMLINGO_OFFLINE_DATA_PATH` points at that exact subset. The original run saved an
-epoch-zero checkpoint after its first epoch and selected it for the full benchmark;
-later epochs were worse on a focused closed-loop screen even though offline
-validation loss improved. Do not choose a checkpoint solely from offline loss.
-
-For a full-`part1` offline anchor, point the offline root at the union of all ten
-training shards, set `SIMLINGO_MAX_EPOCHS=1`, and otherwise keep the same collection
-data and loss settings. A data-only Apptainer/SquashFS overlay was used on Delta to
-avoid extracting millions of files; that mount recipe and its local paths are not
-required by the model. Allow sufficient GPU wall time: the full epoch contains about
-174,230 batches at batch size 6, or roughly 26 hours at the measured 1.9 steps/s,
-plus validation/checkpointing. The repository's Delta-specific
-`train_offline_anchor_comparison.sh` is a reference launcher; its `#SBATCH` default
-matches the 35-hour full-part1 resubmission. Checkpointing in this
-experiment occurs at epoch boundaries, so interruption before the first epoch ends
-cannot be resumed from an intermediate checkpoint.
-
-## Evaluation and interpretation
-
-Evaluate the original and selected on-policy checkpoints on the same 220-route split
-and a predeclared traffic-manager seed. The exact run used seed 42 and
-`simlingo_base_training/config/experiment/distill_custom_timm.yaml` for both models.
-`evaluate_rt_vla_vs_on_policy_220.sh` records the original Delta invocation; change
-its paths, account, and partition for your site. The script
-`tools/compare_bench2drive_runs.py` refuses incomplete 220-route inputs and reports
-mean driving score, route completion, infraction penalty, paired score delta, and a
-seeded 10,000-resample paired bootstrap interval. Audit missing or simulator-crashed
-routes separately; never turn an infrastructure failure into a model zero.
-
-For the full-`part1` comparison, evaluate its one-epoch checkpoint with the same 220
-routes and seed, then compare it with the existing ControlLoss-anchor epoch-zero
-result. `evaluate_full_part1_on_policy_220.sh` contains the exact Delta job chain,
-but its absolute paths are site-specific.
-
-The existing ControlLoss-anchor benchmark had 219 valid paired routes because the
-original student's route 142 crashed in CARLA. The +0.7511 point estimate is not a
-statistically established improvement; it traded fewer vehicle collisions/stalls for
-more route/lane and stop-sign errors. Report route completeness and uncertainty with
-any aggregate score.
+The Delta launcher `evaluate_step_matched_220.sh` records the exact local
+`start_eval.py` invocation. The final
+per-route outputs are stored locally under
+`eval_results/Bench2Drive/step_matched_full_part1_selected_220_seed42/` and are
+excluded from Git. Check that all 220 routes have valid results before computing
+mean driving score, route completion, or infraction penalty; do not score a CARLA
+or infrastructure crash as a driving failure. This run produced the 87.0761 score
+reported above, with 214 completed routes and six route deviations.
 
 ## Tests and repository artifacts
 
-Run `python -m unittest tests.test_mistake_centered -v` for the seven focused loss,
-gate, trust-region, and sampler tests. A GPU `fast_dev_run` smoke test also completed
-one real optimizer batch and one validation batch with the full data mount before
-the full-`part1` experiment was launched.
+Run `python -m unittest discover -s tests -v` for the nine focused loss, gate,
+trust-region, sampler, and screen-selection tests. The step-2,400 run was preceded
+by a GPU smoke test that completed two real optimizer steps and saved a DeepSpeed
+checkpoint.
 
 This Git repository contains source code, configs, route definitions, and procedures;
 it does **not** contain the large offline corpus, collected rollout images,

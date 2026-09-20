@@ -124,14 +124,21 @@ def main(cfg: TrainConfig):
     # ------------------------------------------------------------------
     # Callbacks
     # ------------------------------------------------------------------
-    checkpoint_callback = pl.callbacks.ModelCheckpoint(
+    checkpoint_args = dict(
         save_top_k=-1,
         monitor=None,
         dirpath="./checkpoints",
         filename="{epoch:03d}",
         save_last=True,
-        every_n_epochs=cfg.val_every_n_epochs,
     )
+    if cfg.checkpoint_every_n_train_steps is None:
+        checkpoint_args["every_n_epochs"] = cfg.val_every_n_epochs
+    else:
+        if cfg.checkpoint_every_n_train_steps < 1:
+            raise ValueError("checkpoint_every_n_train_steps must be positive.")
+        checkpoint_args["filename"] = "{epoch:03d}-{step:06d}"
+        checkpoint_args["every_n_train_steps"] = cfg.checkpoint_every_n_train_steps
+    checkpoint_callback = pl.callbacks.ModelCheckpoint(**checkpoint_args)
     callbacks = [checkpoint_callback, ModelSummary(max_depth=3)]
     if not cfg.debug:
         callbacks.append(LearningRateMonitor(logging_interval="step"))
@@ -151,6 +158,7 @@ def main(cfg: TrainConfig):
         strategy=strategy,
         sync_batchnorm=True,
         max_epochs=cfg.max_epochs,
+        max_steps=cfg.max_steps,
         check_val_every_n_epoch=cfg.val_every_n_epochs,
         fast_dev_run=cfg.fast_dev_run,
     )
