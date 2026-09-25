@@ -129,9 +129,6 @@ class DrivingModel(pl.LightningModule):
         """
         self.speed_wps, self.route, self.target_speed = None, None, None
 
-        BS = driving_input.camera_images.size(0)
-        input_embeds, _ = self.get_fixed_input_embeds(driving_input)
-
         # single forward pass same as during training so we can use the same function
         inputs = self.adaptors(driving_input)
         features = self.forward_model(driving_input, inputs["inputs"])

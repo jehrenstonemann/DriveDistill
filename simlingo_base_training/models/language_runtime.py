@@ -96,6 +96,7 @@ class LanguageRuntime(nn.Module):
         fixed_embeds: Tensor,
         adaptor_features: Tensor,
         max_new_tokens: int = 20,
+        force_max_tokens: bool = False,
     ) -> Tensor:
         vis_prefix = self.vis_proj_to_lang(fixed_embeds.to(torch.float16))
         adaptor_prefix = self.adp_proj_to_lang(adaptor_features.to(torch.float16))
@@ -106,7 +107,9 @@ class LanguageRuntime(nn.Module):
         prefix = torch.cat([vis_prefix, adaptor_prefix, bos], dim=1)
         sampled, _ = self.lang_llm.greedy_sample(
             prefix,
-            eos_token_id=self.lang_llm.tokenizer.eos_token_id,
+            eos_token_id=(
+                None if force_max_tokens else self.lang_llm.tokenizer.eos_token_id
+            ),
             max_new_tokens=max_new_tokens,
         )
         return sampled
@@ -121,6 +124,7 @@ def driving_and_language_forward(
     language: LanguageRuntime,
     driving_input: DrivingInput,
     max_new_tokens: int = 20,
+    force_max_tokens: bool = False,
 ) -> Tuple[Tensor | None, Tensor | None, Tensor]:
     """Run commentary without changing the validated uncompressed driving path."""
     raw_vision, _ = student.vision_model.forward(
@@ -141,5 +145,13 @@ def driving_and_language_forward(
     language_features = student.forward_model(
         driving_input, adaptor_inputs, vis_emb=compressed_vision
     )
-    sampled = language.generate(fixed_embeds, language_features, max_new_tokens)
+    generate_kwargs = {}
+    if force_max_tokens:
+        generate_kwargs["force_max_tokens"] = True
+    sampled = language.generate(
+        fixed_embeds,
+        language_features,
+        max_new_tokens,
+        **generate_kwargs,
+    )
     return predictions.get("speed_wps"), predictions.get("route"), sampled

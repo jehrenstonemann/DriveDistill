@@ -145,7 +145,10 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
 
 
         if not self.bucket_name == "all":
-            with open(f"{repo_path}/" + self.bucket_path + '/buckets_paths.pkl', 'rb') as f:
+            bucket_root = Path(self.bucket_path)
+            if not bucket_root.is_absolute():
+                bucket_root = Path(repo_path) / bucket_root
+            with open(bucket_root / 'buckets_paths.pkl', 'rb') as f:
                 bucket_dict = pkl.load(f)
 
             bucket_run_ids = None

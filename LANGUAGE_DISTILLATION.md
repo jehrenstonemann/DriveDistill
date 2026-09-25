@@ -94,16 +94,21 @@ python -u tools/benchmark_on_policy_language_inference.py \
   --output /path/to/result.json
 ```
 
-On an NVIDIA A100-SXM4-40GB, the integrated step-2,400 on-policy driver plus
-epoch-9 language checkpoint measured **26.18 ms/frame** for vision-only
-inference and **226.01 ms/frame** for driving-preserving vision+language
-inference. These
-numbers time synchronized GPU-resident model execution and exclude image decode,
-host-to-device transfer, PID control, and CARLA. The language number generates
-20 tokens. The original RT-VLA and step-2,400 vision checkpoints measured 29.20
-and 29.02 ms respectively under a separate same-GPU eager-attention control
-harness, confirming that on-policy weight updates do not materially change
-architecture latency. Absolute timings should only be compared within the same
+The final same-GPU run on an NVIDIA A100-SXM4-40GB produced:
+
+| Model path | Parameters | GFLOPs/frame | Peak allocated VRAM | FPS |
+|---|---:|---:|---:|---:|
+| SimLingo teacher, vision+language | 957.20M | 13,234.41 | 5.03 GB | 1.02 |
+| DriveDistill, vision only | 137.63M | 361.50 | 0.338 GB | 58.60 |
+| DriveDistill, vision+language | 535.22M | 434.55 | 1.135 GB | 3.508 |
+
+The benchmark synchronizes GPU-resident model inference and excludes image
+decode, CPU preprocessing, host-to-device transfer, PID control, and CARLA.
+Language paths greedily generate exactly 20 tokens with EOS stopping disabled,
+so every model receives the same generation workload. GFLOPs are estimates for
+operators supported by `torch.profiler(with_flops=True)`, using the same
+estimator for every row. Peak VRAM is PyTorch peak allocated memory with model
+weights resident. Absolute timings should only be compared within the same
 hardware and profiler protocol.
 
 ## Validation boundaries

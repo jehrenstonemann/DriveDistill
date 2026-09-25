@@ -12,8 +12,6 @@ import argparse
 import gzip
 import json
 import platform
-import statistics
-import time
 from pathlib import Path
 
 import cv2
@@ -29,6 +27,7 @@ from simlingo_base_training.models.language_runtime import (
 from simlingo_base_training.utils.custom_types import DrivingInput
 from team_code.agent_simlingo_student import _build_student_driving_model, _load_student_state_dict
 from team_code.simlingo_utils import get_camera_extrinsics, get_camera_intrinsics
+from tools.inference_efficiency import measure_efficiency
 
 
 def build_input(rgb_path: Path, measurement_path: Path, device: torch.device) -> DrivingInput:
@@ -60,36 +59,6 @@ def vision_forward(student: nn.Module, driving_input: DrivingInput):
     return student(driving_input)
 
 
-def measure(callable_, warmup: int, iterations: int, repeats: int) -> dict:
-    for _ in range(warmup):
-        callable_()
-    torch.cuda.synchronize()
-    repeat_rows = []
-    for _ in range(repeats):
-        values = []
-        for _ in range(iterations):
-            torch.cuda.synchronize()
-            start = time.perf_counter()
-            output = callable_()
-            torch.cuda.synchronize()
-            values.append((time.perf_counter() - start) * 1000.0)
-        repeat_rows.append(
-            {
-                "mean_ms": statistics.mean(values),
-                "median_ms": statistics.median(values),
-                "p95_ms": sorted(values)[int(0.95 * (len(values) - 1))],
-            }
-        )
-    return {
-        "mean_ms": statistics.mean(row["mean_ms"] for row in repeat_rows),
-        "repeat_count": repeats,
-        "iterations_per_repeat": iterations,
-        "warmup_iterations": warmup,
-        "repeats": repeat_rows,
-        "last_output": output,
-    }
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--driving-checkpoint", type=Path, required=True)
@@ -99,6 +68,11 @@ def main() -> None:
     parser.add_argument("--sample-measurement", type=Path, required=True)
     parser.add_argument("--max-new-tokens", type=int, default=30)
     parser.add_argument("--attention-implementation", choices=("eager", "sdpa"), default="sdpa")
+    parser.add_argument("--vision-warmup", type=int, default=50)
+    parser.add_argument("--vision-iterations", type=int, default=200)
+    parser.add_argument("--language-warmup", type=int, default=10)
+    parser.add_argument("--language-iterations", type=int, default=50)
+    parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if not torch.cuda.is_available():
@@ -139,23 +113,37 @@ def main() -> None:
         torch.backends.cuda.enable_flash_sdp(True)
         torch.backends.cuda.enable_math_sdp(False)
         torch.backends.cuda.enable_mem_efficient_sdp(False)
+    driving_input = build_input(args.sample_rgb, args.sample_measurement, device)
+
+    torch.backends.cudnn.benchmark = True
+    vision = measure_efficiency(
+        lambda: vision_forward(student, driving_input),
+        modules=(student,),
+        warmup=args.vision_warmup,
+        iterations=args.vision_iterations,
+        repeats=args.repeats,
+    )
+    # Load the language branch only after the standalone driving measurement so
+    # its resident weights are not attributed to the vision-only peak VRAM.
     language = LanguageRuntime.from_checkpoint(
         args.language_checkpoint, device, args.attention_implementation
     )
-    driving_input = build_input(args.sample_rgb, args.sample_measurement, device)
 
     def combined_call():
         return driving_and_language_forward(
-            student, language, driving_input, args.max_new_tokens
+            student,
+            language,
+            driving_input,
+            args.max_new_tokens,
+            force_max_tokens=True,
         )
 
-    torch.backends.cudnn.benchmark = True
-    vision = measure(lambda: vision_forward(student, driving_input), warmup=50, iterations=200, repeats=3)
-    combined = measure(
+    combined = measure_efficiency(
         combined_call,
-        warmup=10,
-        iterations=50,
-        repeats=3,
+        modules=(student, language),
+        warmup=args.language_warmup,
+        iterations=args.language_iterations,
+        repeats=args.repeats,
     )
     combined_output = combined.pop("last_output")
     vision_output = vision.pop("last_output")
@@ -189,6 +177,7 @@ def main() -> None:
         "python_version": platform.python_version(),
         "input_shape": list(driving_input.camera_images.shape),
         "max_new_tokens": args.max_new_tokens,
+        "generation_protocol": "exactly max_new_tokens (EOS stopping disabled)",
         "language_attention_implementation": args.attention_implementation,
         "generated_tokens": int(sampled.shape[1]),
         "generated_text": text,

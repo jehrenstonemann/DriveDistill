@@ -31,3 +31,12 @@ using them on another system. The underlying reusable entry points are
 Superseded ControlLoss/full-epoch comparison launchers and one-off benchmark
 wrappers are not retained. Their history remains available in Git; the current
 documentation describes only the selected step-2,400 workflow.
+
+`ncsa/language/train_step2400_full_part1.sh` is the Delta launcher for retraining
+the commentary branch on top of the selected step-2,400 driving student. Its
+storage locations can be overridden with `DRIVEDISTILL_REPO_ROOT`,
+`SIMLINGO_SQFS_ROOT`, `SIMLINGO_LANGUAGE_DATA_ROOT`,
+`SIMLINGO_COMMENTARY_SQFS`, `SIMLINGO_STUDENT_CKPT`,
+`SIMLINGO_TEACHER_CKPT`, `SIMLINGO_LANGUAGE_RUN_ROOT`, and
+`SIMLINGO_CONDA_ENV`. The `#SBATCH` account, partition, log paths, and resources
+remain an exact NCSA record and must be adapted when submitting elsewhere.

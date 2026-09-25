@@ -1,4 +1,19 @@
-# [CVPR'25, Highlight] SimLingo: Vision-Only Closed-Loop Autonomous Driving with Language-Action Alignment
+# DriveDistill for SimLingo
+
+This branch adds reproducible on-policy action distillation and a separately
+deployable commentary branch to the CVPR 2025 SimLingo codebase. Start with
+[ON_POLICY_TRAJECTORY_DISTILLATION.md](ON_POLICY_TRAJECTORY_DISTILLATION.md) for
+the exact student-data, training, checkpoint-selection, and 220-route evaluation
+protocol that produced the **87.0761** driving score. See
+[LANGUAGE_DISTILLATION.md](LANGUAGE_DISTILLATION.md) for commentary training and
+vision+language deployment, and [scripts/README.md](scripts/README.md) for the
+portable and NCSA launchers.
+
+Large datasets and checkpoints are deliberately not stored in Git. The guides
+identify every required external artifact and environment variable; record
+their hashes alongside the Git revision for a reproducible run.
+
+## Upstream project: [CVPR'25, Highlight] SimLingo
 
 <p align="center">
   <h3 align="center">
@@ -68,8 +83,8 @@ closed-loop inference, and latency protocol are documented in
 
 Clone the repository, setup CARLA 0.9.15, and build the conda environment:
 ```Shell
-git clone git@github.com:RenzKa/simlingo.git
-cd simlingo
+git clone --branch DriveDistill_Simlingo git@github.com:jehrenstonemann/DriveDistill.git
+cd DriveDistill
 chmod +x setup_carla.sh
 ./setup_carla.sh
 

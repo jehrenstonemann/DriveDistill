@@ -1,8 +1,11 @@
 import argparse
+import fcntl
 import os
+import re
 import shutil
 import subprocess
 import time
+from pathlib import Path
 
 import ujson
 from tqdm.autonotebook import tqdm
@@ -12,6 +15,116 @@ def get_running_jobs():
     running_jobs = subprocess.check_output('squeue --me', shell=True).decode('utf-8').splitlines()
     running_jobs = set(x.strip().split(" ")[0] for x in running_jobs[1:])
     return running_jobs
+
+
+def get_running_jobs_by_name():
+    """Return this user's active Slurm jobs keyed by their exact job name."""
+    output = subprocess.check_output(
+        ["squeue", "--me", "--noheader", "--format=%A|%j"]
+    ).decode("utf-8")
+    jobs_by_name = {}
+    for line in output.splitlines():
+        if not line.strip():
+            continue
+        job_id, job_name = line.strip().split("|", maxsplit=1)
+        if job_name in jobs_by_name:
+            raise RuntimeError(
+                f"Multiple active Slurm jobs have the same name {job_name!r}: "
+                f"{jobs_by_name[job_name]} and {job_id}. Refusing an unsafe resume."
+            )
+        jobs_by_name[job_name] = job_id
+    return jobs_by_name
+
+
+def acquire_launcher_lock(out_root, agent, benchmark, seeds):
+    """Prevent concurrent launchers from submitting the same evaluation routes."""
+    os.makedirs(out_root, exist_ok=True)
+    seed_key = "-".join(str(seed) for seed in seeds)
+    lock_path = os.path.join(
+        out_root, f".start_eval_{agent}_{benchmark}_{seed_key}.lock"
+    )
+    lock_file = open(lock_path, "a+", encoding="utf-8")
+    try:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as exc:
+        lock_file.seek(0)
+        owner = lock_file.read().strip() or "unknown PID"
+        lock_file.close()
+        raise RuntimeError(
+            f"Another launcher already owns {lock_path} ({owner})."
+        ) from exc
+
+    lock_file.seek(0)
+    lock_file.truncate()
+    lock_file.write(f"PID {os.getpid()}\n")
+    lock_file.flush()
+    return lock_file
+
+
+def set_attempt_paths(job, attempt):
+    route_id = job["route_id"]
+    base_dir = job["base_dir"]
+    job["attempt"] = attempt
+    job["log_file"] = os.path.join(
+        base_dir, "out", f"{route_id}_attempt_{attempt}_out.log"
+    )
+    job["err_file"] = os.path.join(
+        base_dir, "err", f"{route_id}_attempt_{attempt}_err.log"
+    )
+    job["job_file"] = os.path.join(
+        base_dir, "run", f"eval_{route_id}_attempt_{attempt}.sh"
+    )
+
+
+def get_latest_attempt(job):
+    run_dir = os.path.join(job["base_dir"], "run")
+    pattern = re.compile(
+        rf"^eval_{re.escape(job['route_id'])}_attempt_(\d+)\.sh$"
+    )
+    attempts = []
+    for filename in os.listdir(run_dir):
+        match = pattern.match(filename)
+        if match:
+            attempts.append(int(match.group(1)))
+    return max(attempts, default=0)
+
+
+def get_job_ports(job_file):
+    with open(job_file, "r", encoding="utf-8") as script_file:
+        script = script_file.read()
+    world_match = re.search(r"--port=(\d+)", script)
+    traffic_match = re.search(r"--traffic-manager-port=(\d+)", script)
+    if world_match is None or traffic_match is None:
+        raise RuntimeError(f"Could not recover CARLA ports from {job_file}")
+    return {int(world_match.group(1)), int(traffic_match.group(1))}
+
+
+def recover_existing_jobs(job_queue):
+    """Recover attempts and active Slurm IDs after restarting the launcher."""
+    running_by_name = get_running_jobs_by_name()
+    for job in job_queue:
+        attempt = get_latest_attempt(job)
+        if attempt > 0:
+            set_attempt_paths(job, attempt)
+            job["tries"] = max(job["tries"] - attempt, 0)
+
+        job_name = (
+            f"{job['cfg']['agent']}_{job['seed']}_"
+            f"{job['cfg']['benchmark']}_{job['route_id']}"
+        )
+        job_id = running_by_name.get(job_name)
+        if job_id is None:
+            continue
+        if attempt == 0:
+            raise RuntimeError(
+                f"Found active Slurm job {job_id} ({job_name}) but no generated job script."
+            )
+        job["job_id"] = job_id
+        job["ports"] = get_job_ports(job["job_file"])
+        print(
+            f"Recovered active job {job_id} for route {job['route_id']} "
+            f"attempt {attempt}."
+        )
 
 
 def get_max_num_parallel_jobs():
@@ -122,7 +235,6 @@ def build_mode_config(mode: str, repo_root: str):
         "work_dir": repo_root,
         "team_code": "team_code",
         "agent_config": "not_used",
-        "username": "xhuang10",
         "conda_env": "simlingo",
         "extra_env": {},
         "slurm_mem": "40gb",
@@ -143,7 +255,7 @@ def build_mode_config(mode: str, repo_root: str):
     elif mode == "student":
         common.update({
             "agent": "simlingo_student",
-            "checkpoint": "/projects/bgpb/checkpoints/epoch=015.ckpt",
+            "checkpoint": os.environ.get("SIMLINGO_STUDENT_CKPT"),
             "agent_file": os.path.join(repo_root, "team_code/agent_simlingo_student.py"),
             "extra_env": {
                 "SIMLINGO_BASE_HYDRA_CONFIG": os.path.join(
@@ -245,9 +357,6 @@ source ~/.bashrc
 conda activate {cfg["conda_env"]}
 export PYTHONDONTWRITEBYTECODE=1
 {cuda_lines}
-if [ -d /u/xhuang10/code/orion ]; then
-    ln -sfn /u/xhuang10/code/orion /u/xhuang10/code/orion/Bench2DriveZoo
-fi
 cd {cfg["work_dir"]}
 
 export CARLA_ROOT={cfg["carla_root"]}
@@ -281,10 +390,20 @@ def parse_args():
     parser.add_argument(
         "--out-root",
         required=True,
-        help="Root directory to store results, e.g. /u/xhuang10/code/simlingo/eval_results/Bench2Drive",
+        help="Root directory in which to store evaluation results.",
     )
-    parser.add_argument("--repo-root", default="/u/xhuang10/code/simlingo")
+    parser.add_argument(
+        "--repo-root",
+        default=str(Path(__file__).resolve().parent),
+        help="Repository root (defaults to the directory containing this script).",
+    )
     parser.add_argument("--route-path", default=None)
+    parser.add_argument(
+        "--route-ids",
+        nargs="+",
+        default=None,
+        help="Optional route IDs to evaluate, for example --route-ids 007 024.",
+    )
     parser.add_argument("--checkpoint", default=None, help="Optional override")
     parser.add_argument("--partition", default="gpuA100x4")
     parser.add_argument("--account", default="bgpb-delta-gpu")
@@ -392,6 +511,12 @@ def main():
         cfg["route_path"] = args.route_path
     if args.checkpoint is not None:
         cfg["checkpoint"] = args.checkpoint
+    if not cfg.get("checkpoint"):
+        env_hint = "ORION_AGENT_CONFIG" if args.mode == "orion" else "SIMLINGO_STUDENT_CKPT"
+        raise ValueError(
+            f"No checkpoint configured for --mode {args.mode}. Pass --checkpoint "
+            f"or set {env_hint}."
+        )
     if args.student_hydra_config is not None:
         if args.mode != "student":
             raise ValueError("--student-hydra-config is only valid with --mode student.")
@@ -429,11 +554,31 @@ def main():
     if args.mode == "student":
         cfg["extra_env"]["SIMLINGO_DEBUG"] = str(int(args.agent_debug))
         cfg["extra_env"]["SIMLINGO_HD_VIZ"] = str(int(args.agent_hd_viz))
+    # Keep this handle alive for the entire launcher process. flock is released
+    # automatically if the launcher exits or the node/session disappears.
+    _launcher_lock = acquire_launcher_lock(
+        cfg["out_root"], cfg["agent"], cfg["benchmark"], cfg["seeds"]
+    )
 
     route_path = cfg["route_path"]
     routes = sorted([x for x in os.listdir(route_path) if x.endswith(".xml")])
 
     fill_zeros = 3 if cfg["benchmark"] == "bench2drive" else 2
+    if args.route_ids is not None:
+        requested_route_ids = {str(route_id).zfill(fill_zeros) for route_id in args.route_ids}
+        routes = [
+            route
+            for route in routes
+            if route.split("_")[-1][:-4].zfill(fill_zeros) in requested_route_ids
+        ]
+        found_route_ids = {
+            route.split("_")[-1][:-4].zfill(fill_zeros) for route in routes
+        }
+        missing_route_ids = sorted(requested_route_ids - found_route_ids)
+        if missing_route_ids:
+            raise ValueError(
+                f"Requested route IDs not found under {route_path}: {missing_route_ids}"
+            )
 
     job_queue = []
     for seed in cfg["seeds"]:
@@ -468,6 +613,8 @@ def main():
             }
             job_queue.append(job)
 
+    recover_existing_jobs(job_queue)
+
     carla_world_ports = set(range(args.world_port_start, args.world_port_start + 5000, 50))
     carla_tm_ports = set(
         range(args.traffic_manager_port_start, args.traffic_manager_port_start + 5000, 50)
@@ -483,9 +630,20 @@ def main():
 
         running_jobs = get_running_jobs()
         used_ports = set()
+        active_evaluation_jobs = 0
+        recent_unseen_jobs = 0
+        now = time.time()
         for job in job_queue:
-            if "job_id" in job and job["job_id"] in running_jobs:
+            job_is_running = "job_id" in job and job["job_id"] in running_jobs
+            job_is_recent = (
+                "submitted_at" in job and now - job["submitted_at"] < 60
+            )
+            if job_is_running or job_is_recent:
                 used_ports.update(job["ports"])
+            if job_is_running:
+                active_evaluation_jobs += 1
+            if job_is_recent and not job_is_running:
+                recent_unseen_jobs += 1
 
         max_num_parallel_jobs = (
             args.max_parallel_jobs
@@ -494,7 +652,7 @@ def main():
         )
         if max_num_parallel_jobs < 1:
             raise ValueError("--max-parallel-jobs must be positive.")
-        if len(running_jobs) >= max_num_parallel_jobs:
+        if active_evaluation_jobs + recent_unseen_jobs >= max_num_parallel_jobs:
             time.sleep(5)
             continue
 
@@ -503,6 +661,8 @@ def main():
                 continue
 
             if "job_id" in job and job["job_id"] in running_jobs:
+                continue
+            if "submitted_at" in job and time.time() - job["submitted_at"] < 60:
                 continue
 
             if os.path.exists(job["log_file"]):
@@ -517,19 +677,8 @@ def main():
 
             # Keep every retry's logs separate. Reusing a route log leaves old crash
             # signatures visible to kill_dead_jobs(), which can cancel a healthy retry.
-            job["attempt"] += 1
-            attempt = job["attempt"]
-            route_id = job["route_id"]
-            base_dir = job["base_dir"]
-            job["log_file"] = os.path.join(
-                base_dir, "out", f"{route_id}_attempt_{attempt}_out.log"
-            )
-            job["err_file"] = os.path.join(
-                base_dir, "err", f"{route_id}_attempt_{attempt}_err.log"
-            )
-            job["job_file"] = os.path.join(
-                base_dir, "run", f"eval_{route_id}_attempt_{attempt}.sh"
-            )
+            attempt = job["attempt"] + 1
+            set_attempt_paths(job, attempt)
 
             if job["cfg"]["benchmark"].lower() == "bench2drive":
                 bash_file_bench2drive(job, world_port, tm_port, args.partition, args.account)
@@ -547,6 +696,7 @@ def main():
             job_id = subprocess.check_output(submit_command).decode('utf-8').strip().rsplit(' ', maxsplit=1)[-1]
 
             job["job_id"] = job_id
+            job["submitted_at"] = time.time()
             job["tries"] -= 1
 
             print(f'submit {job["job_file"]}')

@@ -1,6 +1,8 @@
+import json
 import os
-import time
-import numpy as np
+import platform
+from pathlib import Path
+
 import hydra
 import pytorch_lightning as pl
 import torch
@@ -8,10 +10,11 @@ from transformers import AutoProcessor, AutoTokenizer
 from deepspeed.utils.zero_to_fp32 import get_fp32_state_dict_from_zero_checkpoint
 
 from simlingo_training.config import TrainConfig
+from tools.inference_efficiency import measure_efficiency
 
-# use None when you don't want to specify a measurement
-TARGET_MEASUREMENT = "/u/xhuang10/code/simlingo/database/simlingo/data/simlingo/lb1_split/routes_training/ControlLoss/Town05_Rep0_Town05_Scenario1_0_route0_01_11_09_29_21/measurements/0164.json.gz"
-# TARGET_MEASUREMENT = None
+REPO_ROOT = Path(__file__).resolve().parent
+# If unset, profiling uses the first deterministic (seed-42) dataloader batch.
+TARGET_MEASUREMENT = os.environ.get("SIMLINGO_PROFILE_MEASUREMENT") or None
 
 # decode run id for user customize search
 def decode_run_id(run_id_tensor):
@@ -62,8 +65,17 @@ def main(cfg: TrainConfig):
     torch.set_float32_matmul_precision("high")
     pl.seed_everything(42)
 
-    # Change this to your actual downloaded checkpoint
-    load_path = "/u/xhuang10/code/simlingo/simlingo_weights/simlingo/checkpoints/epoch=013.ckpt/pytorch_model.pt"
+    load_path = os.environ.get(
+        "SIMLINGO_TEACHER_CKPT",
+        str(REPO_ROOT / "simlingo_weights/simlingo/checkpoints/epoch=013.ckpt/pytorch_model.pt"),
+    )
+    output_path = Path(
+        os.environ.get(
+            "SIMLINGO_TEACHER_BENCHMARK_OUTPUT",
+            str(REPO_ROOT / "eval_results/Bench2Drive/simlingo_teacher_efficiency.json"),
+        )
+    )
+    max_new_tokens = int(os.environ.get("SIMLINGO_PROFILE_MAX_NEW_TOKENS", "20"))
 
     print("Loading processor...")
     if "2B" in cfg.model.language_model.variant:
@@ -133,36 +145,47 @@ def main(cfg: TrainConfig):
     print("Unexpected keys:", len(unexpected))
 
     model = model.cuda().eval()
+    model.language_max_new_tokens = max_new_tokens
+    model.language_force_max_tokens = True
 
-    print("Warmup...")
-    with torch.no_grad():
-        for _ in range(5):
-            with torch.autocast(device_type="cuda", dtype=torch.float16):
-                _ = model(batch)
-        torch.cuda.synchronize()
+    @torch.inference_mode()
+    def teacher_call():
+        with torch.autocast(device_type="cuda", dtype=torch.float16):
+            return model(batch)
 
-    print("Timing...")
-    times_ms = []
-    with torch.no_grad():
-        for i in range(20):
-            torch.cuda.synchronize()
-            t0 = time.perf_counter()
-            with torch.autocast(device_type="cuda", dtype=torch.float16):
-                _ = model(batch)
-            torch.cuda.synchronize()
-            t1 = time.perf_counter()
-            dt = (t1 - t0) * 1000
-            times_ms.append(dt)
-            print(f"iter {i+1:02d}: {dt:.2f} ms")
-
-    times_ms = np.array(times_ms)
-    print("\n===== SimLingo Inference Timing =====")
-    print(f"mean: {times_ms.mean():.2f} ms")
-    print(f"std : {times_ms.std():.2f} ms")
-    print(f"p50 : {np.percentile(times_ms, 50):.2f} ms")
-    print(f"p95 : {np.percentile(times_ms, 95):.2f} ms")
-    print(f"min : {times_ms.min():.2f} ms")
-    print(f"max : {times_ms.max():.2f} ms")
+    print("Profiling teacher efficiency...", flush=True)
+    efficiency = measure_efficiency(
+        teacher_call,
+        modules=(model,),
+        warmup=int(os.environ.get("SIMLINGO_PROFILE_WARMUP", "5")),
+        iterations=int(os.environ.get("SIMLINGO_PROFILE_ITERATIONS", "20")),
+        repeats=int(os.environ.get("SIMLINGO_PROFILE_REPEATS", "3")),
+    )
+    speed_wps, route, language = efficiency.pop("last_output")
+    report = {
+        "benchmark": "simlingo_teacher_vision_language_efficiency",
+        "checkpoint": load_path,
+        "profiled_path": "vision+language",
+        "timed_scope": (
+            "GPU-resident model inference only; excludes data loading, CPU preprocessing, "
+            "host-to-device transfer, PID control, and CARLA"
+        ),
+        "gpu": torch.cuda.get_device_name(0),
+        "torch_version": torch.__version__,
+        "cuda_version": torch.version.cuda,
+        "python_version": platform.python_version(),
+        "max_new_tokens": max_new_tokens,
+        "generation_protocol": "exactly max_new_tokens (EOS stopping disabled)",
+        "generated_tokens": getattr(model, "last_generated_tokens", None),
+        "generated_text": language[0] if language else "",
+        "sample_measurement": run_id_str,
+        "efficiency": efficiency,
+    }
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    if output_path.exists():
+        raise FileExistsError(f"Refusing to overwrite {output_path}")
+    output_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(report, indent=2), flush=True)
 
 
 if __name__ == "__main__":

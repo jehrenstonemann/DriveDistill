@@ -143,13 +143,18 @@ class DrivingModel(pl.LightningModule):
                 # BUG: input_embeds, cot
                 sampled_tokens, input_embeds = self.language_model.greedy_sample(
                     input_embed,
-                    eos_token_id=eos,
-                    max_new_tokens=100,
+                    eos_token_id=(
+                        None
+                        if getattr(self, "language_force_max_tokens", False)
+                        else eos
+                    ),
+                    max_new_tokens=getattr(self, "language_max_new_tokens", 100),
                     input_embed_matrix=self.adaptors.language.embed_tokens.weight,
                     logit_matrix=self.adaptors.language.lm_head.weight,
                     attention_mask=attention_mask,
                     # position_ids=position_ids,
                 )
+                self.last_generated_tokens = sampled_tokens.size(1)
                 
                 inputs_driving = self.adaptors.driving(driving_input)
                 input_embed_concat = torch.cat((input_embeds, inputs_driving["inputs"][b_idx].unsqueeze(0)), dim=1)
