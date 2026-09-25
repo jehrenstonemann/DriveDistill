@@ -42,6 +42,25 @@ It is a DeepSpeed Stage-2 directory and is not included in the repository.
 
 ## Training
 
+### Final six-objective framework
+
+The final checkpoint composes the following training stages:
+
+1. Four offline driving objectives: ground-truth waypoint supervision, vision
+   feature distillation, query-feature distillation, and teacher-waypoint
+   distillation.
+2. On-policy action distillation on student-visited CARLA states, yielding the
+   selected step-2,400 driver with an 87.0761 driving score.
+3. Language training with teacher-forced commentary CE and offline teacher KL,
+   plus token-level on-policy KL along greedily generated student commentary
+   prefixes.
+
+The last stage freezes the selected driving student. Its checkpoint therefore
+packages the action policy from stages 1-2 together with the language branch
+from stage 3; language gradients cannot change the validated driving outputs.
+Use `experiment=distill_language_on_policy` for this final stage. The plain
+`distill_language` preset remains the offline-only language ablation.
+
 Set the required paths, activate the project environment, and run:
 
 ```bash
@@ -52,7 +71,7 @@ export SIMLINGO_BUCKET_PATH=/path/to/buckets
 export SIMLINGO_LANGUAGE_LABEL_ROOT=/path/to/language/labels
 
 python -u -m simlingo_base_training.train_distill_language \
-  experiment=distill_language
+  experiment=distill_language_on_policy
 ```
 
 Hydra overrides can change batch size, GPU count, maximum steps, checkpoint

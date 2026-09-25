@@ -1,0 +1,23 @@
+# @package _global_
+# Final DriveDistill language stage.
+#
+# The frozen stage-1 checkpoint is the selected step-2,400 driver, which already
+# contains the four offline driving objectives plus on-policy action correction.
+# This stage retains teacher-forced commentary CE and offline teacher KL, and
+# adds KL supervision on greedy student-generated commentary prefixes.
+
+defaults:
+  - distill_language
+  - _self_
+
+model:
+  use_kl_distill: true
+  kl_temperature: 1.0
+  kl_loss_weight: 0.8
+
+  on_policy_kl: true
+  on_policy_kl_temperature: 1.0
+  on_policy_kl_weight: 1.0
+  on_policy_max_new_tokens: 30
+
+name: distill_language_on_policy

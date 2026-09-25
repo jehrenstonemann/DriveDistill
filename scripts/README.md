@@ -40,3 +40,7 @@ storage locations can be overridden with `DRIVEDISTILL_REPO_ROOT`,
 `SIMLINGO_TEACHER_CKPT`, `SIMLINGO_LANGUAGE_RUN_ROOT`, and
 `SIMLINGO_CONDA_ENV`. The `#SBATCH` account, partition, log paths, and resources
 remain an exact NCSA record and must be adapted when submitting elsewhere.
+Set `SIMLINGO_LANGUAGE_EXPERIMENT=distill_language_on_policy` to run the final
+joint offline/on-policy commentary objective. The launcher also accepts
+`SIMLINGO_LANGUAGE_RUN_NAME`, `SIMLINGO_LANGUAGE_MAX_EPOCHS`,
+`SIMLINGO_LANGUAGE_MAX_STEPS`, and `SIMLINGO_LANGUAGE_CHECKPOINT_INTERVAL`.

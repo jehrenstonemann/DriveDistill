@@ -167,6 +167,12 @@ class LanguageDistillModel(pl.LightningModule):
         self.on_policy_kl_temperature = on_policy_kl_temperature
         self.on_policy_kl_weight = on_policy_kl_weight
         self.on_policy_max_new_tokens = on_policy_max_new_tokens
+        if on_policy_kl_temperature <= 0:
+            raise ValueError("on_policy_kl_temperature must be positive.")
+        if on_policy_kl_weight < 0:
+            raise ValueError("on_policy_kl_weight must be non-negative.")
+        if on_policy_max_new_tokens < 1:
+            raise ValueError("on_policy_max_new_tokens must be positive.")
         if on_policy_kl and self.teacher is None:
             assert teacher_ckpt, "teacher_ckpt required for on-policy KL"
             teacher = self._load_teacher(teacher_ckpt)
@@ -584,9 +590,11 @@ class LanguageDistillModel(pl.LightningModule):
         # Find assistant answer start positions in tea_ids
         asst_str = '<|im_start|>assistant\n'
         asst_tok_ids = tea_tok(asst_str, add_special_tokens=False)["input_ids"]
+        if not asst_tok_ids:
+            raise RuntimeError("Teacher tokenizer produced no assistant-marker tokens.")
         asst_len = len(asst_tok_ids)
         asst_tok_tensor = torch.tensor(asst_tok_ids, device=device)
-        answer_start = torch.zeros(B, dtype=torch.long, device=device)
+        answer_start = torch.full((B,), -1, dtype=torch.long, device=device)
         for b in range(B):
             seq = tea_ids[b]
             for pos in range(seq.size(0) - asst_len + 1):
@@ -594,6 +602,12 @@ class LanguageDistillModel(pl.LightningModule):
                     answer_start[b] = pos + asst_len
                     break
 
+        missing_markers = (answer_start < 0).nonzero(as_tuple=True)[0]
+        if missing_markers.numel() > 0:
+            raise RuntimeError(
+                "Could not locate the assistant answer marker in teacher prompts for "
+                f"batch rows {missing_markers.tolist()}."
+            )
         # Build loss_masking: True only for rollout tokens
         loss_masking = torch.zeros_like(tea_ids, dtype=torch.bool, device=device)
         for b in range(B):
@@ -639,6 +653,11 @@ class LanguageDistillModel(pl.LightningModule):
         stu_rollout_logits = stu_full_logits[:, -(L_gen + 1):-1, :]  # [B, L_gen, V]
 
         # ---- 6. Per-sample align and compute KL ----
+        if t_lang_logits.size(-1) != stu_rollout_logits.size(-1):
+            raise RuntimeError(
+                "On-policy KL requires teacher and student to share a vocabulary: "
+                f"teacher={t_lang_logits.size(-1)}, student={stu_rollout_logits.size(-1)}."
+            )
         tea_list, stu_list, mask_list = [], [], []
         for b in range(B):
             L = min(L_gen, int(rollout_lens[b].item()))

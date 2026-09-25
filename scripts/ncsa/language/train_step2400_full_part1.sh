@@ -21,6 +21,11 @@ STUDENT_CKPT="${SIMLINGO_STUDENT_CKPT:-/projects/bgpb/xhuang10/simlingo_mistake_
 TEACHER_CKPT="${SIMLINGO_TEACHER_CKPT:-${REPO_ROOT}/simlingo_weights/simlingo/checkpoints/epoch=013.ckpt}"
 RUN_ROOT="${SIMLINGO_LANGUAGE_RUN_ROOT:-/projects/bgpb/xhuang10/language_retrain_step2400/train}"
 CONDA_ENV="${SIMLINGO_CONDA_ENV:-/u/xhuang10/.conda/envs/simlingo}"
+EXPERIMENT="${SIMLINGO_LANGUAGE_EXPERIMENT:-distill_language}"
+RUN_NAME="${SIMLINGO_LANGUAGE_RUN_NAME:-step2400_full_part1_retrain}"
+MAX_EPOCHS="${SIMLINGO_LANGUAGE_MAX_EPOCHS:-10}"
+MAX_STEPS="${SIMLINGO_LANGUAGE_MAX_STEPS:-52050}"
+CHECKPOINT_INTERVAL="${SIMLINGO_LANGUAGE_CHECKPOINT_INTERVAL:-10410}"
 
 if [[ "${SIMLINGO_SQFS_MOUNTED:-0}" != "1" ]]; then
     expected_sizes=(
@@ -97,12 +102,12 @@ export MAX_JOBS=8
 mkdir -p "${RUN_ROOT}/logs" "${TRITON_CACHE_DIR}" "${TORCH_EXTENSIONS_DIR}"
 
 python -u -m simlingo_base_training.train_distill_language \
-    experiment=distill_language \
+    "experiment=${EXPERIMENT}" \
     gpus=2 \
-    max_epochs=10 \
-    max_steps=52050 \
-    checkpoint_every_n_train_steps=10410 \
+    "max_epochs=${MAX_EPOCHS}" \
+    "max_steps=${MAX_STEPS}" \
+    "checkpoint_every_n_train_steps=${CHECKPOINT_INTERVAL}" \
     val_every_n_epochs=2 \
     enable_wandb=false \
-    name=step2400_full_part1_retrain \
+    "name=${RUN_NAME}" \
     "hydra.run.dir=${RUN_ROOT}"

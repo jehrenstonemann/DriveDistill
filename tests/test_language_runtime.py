@@ -16,7 +16,7 @@ from simlingo_base_training.models.language_runtime import driving_and_language_
 from simlingo_base_training.config import DistillLanguageModelConfig
 from simlingo_base_training.models.distill_language import LanguageDistillModel
 from simlingo_base_training.models.perceiver import PerceiverResampler
-from simlingo_base_training.utils.custom_types import DrivingInput
+from simlingo_base_training.utils.custom_types import DrivingInput, TrainingOutput
 
 
 class _Vision(nn.Module):
@@ -79,6 +79,36 @@ class LanguageRuntimeTest(unittest.TestCase):
         constructor = inspect.signature(LanguageDistillModel.__init__)
         unsupported = config_keys.difference(constructor.parameters)
         self.assertEqual(unsupported, set())
+
+    def test_on_policy_language_loss_is_additive_to_offline_losses(self):
+        model = LanguageDistillModel.__new__(LanguageDistillModel)
+        nn.Module.__init__(model)
+        model.on_policy_kl = True
+
+        offline = TrainingOutput(
+            loss=torch.tensor(2.0),
+            loss_averages={"lang_ce": torch.tensor(1.0), "lang_kl": torch.tensor(1.0)},
+            loss_values={"lang_ce_loss": torch.tensor([1.0])},
+            loss_counts={"lang_ce_loss": torch.tensor([1])},
+        )
+        on_policy = TrainingOutput(
+            loss=torch.tensor(3.0),
+            loss_averages={"on_policy_kl": torch.tensor(3.0)},
+            loss_values={"on_policy_kl_loss": torch.tensor([3.0])},
+            loss_counts={"on_policy_kl_loss": torch.tensor([1])},
+        )
+        model._teacher_forcing_forward_loss = lambda _batch: offline
+        model._on_policy_forward_loss = lambda _batch: on_policy
+
+        output = model.forward_loss(None)
+
+        torch.testing.assert_close(output.loss, torch.tensor(5.0))
+        self.assertEqual(
+            set(output.loss_averages),
+            {"lang_ce", "lang_kl", "on_policy_kl"},
+        )
+        self.assertIn("lang_ce_loss", output.loss_values)
+        self.assertIn("on_policy_kl_loss", output.loss_values)
 
     def test_perceiver_preserves_batch_query_and_channel_shapes(self):
         model = PerceiverResampler(dim=16, num_queries=7, num_layers=2)
