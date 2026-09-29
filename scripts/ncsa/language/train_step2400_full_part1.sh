@@ -8,6 +8,7 @@
 #SBATCH --gres=gpu:2
 #SBATCH --mem=220G
 #SBATCH --time=24:00:00
+#SBATCH --signal=USR1@300
 #SBATCH --output=/projects/bgpb/xhuang10/language_retrain_step2400/logs/train_%j.out
 #SBATCH --error=/projects/bgpb/xhuang10/language_retrain_step2400/logs/train_%j.err
 
@@ -69,8 +70,12 @@ if [[ "${SIMLINGO_SQFS_MOUNTED:-0}" != "1" ]]; then
 fi
 
 if [[ -e "${RUN_ROOT}" ]]; then
-    echo "Refusing to reuse output directory: ${RUN_ROOT}" >&2
-    exit 1
+    if [[ "${SLURM_RESTART_COUNT:-0}" -gt 0 ]] && compgen -G "${RUN_ROOT}/hpc_ckpt_*.ckpt" > /dev/null; then
+        echo "Resuming Slurm-requeued run from ${RUN_ROOT}."
+    else
+        echo "Refusing to reuse output directory without a Slurm HPC checkpoint: ${RUN_ROOT}" >&2
+        exit 1
+    fi
 fi
 test -d /data/simlingo
 test -r "${STUDENT_CKPT}"

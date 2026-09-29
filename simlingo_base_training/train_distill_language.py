@@ -14,6 +14,8 @@ import hydra
 import pytorch_lightning as pl
 import torch
 from omegaconf import OmegaConf
+from lightning_fabric.plugins.environments import SLURMEnvironment
+from lightning_utilities.core.rank_zero import rank_zero_only
 from pytorch_lightning import Trainer
 from pytorch_lightning.callbacks import LearningRateMonitor, ModelSummary
 from pytorch_lightning.loggers import WandbLogger
@@ -22,6 +24,38 @@ from transformers import AutoProcessor
 from simlingo_base_training.config import TrainConfig, register_configs
 from simlingo_base_training.models.distill_language import LanguageDistillModel
 from simlingo_base_training.utils.logging_project import setup_logging
+
+
+class LocalSpawnSLURMEnvironment(SLURMEnvironment):
+    """Spawn local GPU workers while retaining Lightning's Slurm requeue support."""
+
+    def __init__(self):
+        super().__init__()
+        self._global_rank = 0
+        self._world_size = 1
+
+    @property
+    def creates_processes_externally(self):
+        return "LOCAL_RANK" in os.environ
+
+    def world_size(self):
+        return self._world_size
+
+    def set_world_size(self, size):
+        self._world_size = size
+
+    def global_rank(self):
+        return self._global_rank
+
+    def set_global_rank(self, rank):
+        self._global_rank = rank
+        rank_zero_only.rank = rank
+
+    def local_rank(self):
+        return int(os.environ.get("LOCAL_RANK", 0))
+
+    def node_rank(self):
+        return int(os.environ.get("SLURM_NODEID", 0))
 
 
 def should_enable_lr_monitor(loggers):
@@ -102,17 +136,21 @@ def main(cfg: TrainConfig):
     # ------------------------------------------------------------------
     strategy = cfg.strategy
     if strategy == "deepspeed_stage_2":
+        cluster_environment = None
+        if cfg.gpus > 1 and "SLURM_JOB_ID" in os.environ:
+            cluster_environment = LocalSpawnSLURMEnvironment()
         strategy = pl.strategies.DeepSpeedStrategy(
             stage=2,
             loss_scale=cfg.fp16_loss_scale,
             logging_batch_size_per_gpu=cfg.data_module.batch_size,
+            cluster_environment=cluster_environment,
         )
 
     # ------------------------------------------------------------------
     # Callbacks
     # ------------------------------------------------------------------
     checkpoint_args = dict(
-        save_top_k=-1,
+        save_top_k=1,
         monitor=None,
         dirpath="./checkpoints",
         filename="{epoch:03d}",

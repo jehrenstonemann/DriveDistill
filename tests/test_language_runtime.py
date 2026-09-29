@@ -3,6 +3,7 @@ import os
 import tempfile
 import unittest
 from dataclasses import fields
+from unittest import mock
 
 os.environ.setdefault("TRITON_CACHE_DIR", os.path.join(tempfile.gettempdir(), "simlingo-triton-test"))
 os.environ.setdefault("MPLCONFIGDIR", os.path.join(tempfile.gettempdir(), "simlingo-mpl-test"))
@@ -16,7 +17,10 @@ from simlingo_base_training.models.language_runtime import driving_and_language_
 from simlingo_base_training.config import DistillLanguageModelConfig
 from simlingo_base_training.models.distill_language import LanguageDistillModel
 from simlingo_base_training.models.perceiver import PerceiverResampler
-from simlingo_base_training.train_distill_language import should_enable_lr_monitor
+from simlingo_base_training.train_distill_language import (
+    LocalSpawnSLURMEnvironment,
+    should_enable_lr_monitor,
+)
 from simlingo_base_training.utils.custom_types import DrivingInput, TrainingOutput
 
 
@@ -72,6 +76,26 @@ class _Language(nn.Module):
 
 
 class LanguageRuntimeTest(unittest.TestCase):
+    def test_slurm_environment_spawns_local_workers_and_tracks_world_size(self):
+        slurm_env = {
+            "SLURM_JOB_ID": "12345",
+            "SLURM_JOB_NAME": "language_train",
+            "SLURM_NODEID": "0",
+            "SLURM_NTASKS": "1",
+        }
+        with mock.patch.dict(os.environ, slurm_env, clear=False):
+            os.environ.pop("LOCAL_RANK", None)
+            environment = LocalSpawnSLURMEnvironment()
+            self.assertFalse(environment.creates_processes_externally)
+            environment.set_world_size(2)
+            environment.set_global_rank(1)
+            self.assertEqual(environment.world_size(), 2)
+            self.assertEqual(environment.global_rank(), 1)
+
+            os.environ["LOCAL_RANK"] = "1"
+            self.assertTrue(environment.creates_processes_externally)
+            self.assertEqual(environment.local_rank(), 1)
+
     def test_lr_monitor_is_disabled_without_logger(self):
         self.assertFalse(should_enable_lr_monitor([]))
 
