@@ -16,6 +16,7 @@ from simlingo_base_training.models.language_runtime import driving_and_language_
 from simlingo_base_training.config import DistillLanguageModelConfig
 from simlingo_base_training.models.distill_language import LanguageDistillModel
 from simlingo_base_training.models.perceiver import PerceiverResampler
+from simlingo_base_training.train_distill_language import should_enable_lr_monitor
 from simlingo_base_training.utils.custom_types import DrivingInput, TrainingOutput
 
 
@@ -71,6 +72,12 @@ class _Language(nn.Module):
 
 
 class LanguageRuntimeTest(unittest.TestCase):
+    def test_lr_monitor_is_disabled_without_logger(self):
+        self.assertFalse(should_enable_lr_monitor([]))
+
+    def test_lr_monitor_is_enabled_with_logger(self):
+        self.assertTrue(should_enable_lr_monitor([object()]))
+
     def test_structured_language_config_matches_model_constructor(self):
         config_keys = {
             field.name for field in fields(DistillLanguageModelConfig)

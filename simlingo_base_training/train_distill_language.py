@@ -24,6 +24,10 @@ from simlingo_base_training.models.distill_language import LanguageDistillModel
 from simlingo_base_training.utils.logging_project import setup_logging
 
 
+def should_enable_lr_monitor(loggers):
+    return bool(loggers)
+
+
 @hydra.main(config_path="config", config_name="config", version_base="1.1")
 def main(cfg: TrainConfig):
     torch.set_float32_matmul_precision("high")
@@ -123,7 +127,10 @@ def main(cfg: TrainConfig):
         checkpoint_args["every_n_train_steps"] = cfg.checkpoint_every_n_train_steps
     checkpoint_callback = pl.callbacks.ModelCheckpoint(**checkpoint_args)
     callbacks = [checkpoint_callback, ModelSummary(max_depth=3)]
-    if not cfg.debug:
+    # LearningRateMonitor requires at least one Trainer logger. Stage-2 runs
+    # intentionally disable WandB on the cluster, so do not register the
+    # callback when the logger list is empty.
+    if should_enable_lr_monitor(loggers):
         callbacks.append(LearningRateMonitor(logging_interval="step"))
 
     # ------------------------------------------------------------------
