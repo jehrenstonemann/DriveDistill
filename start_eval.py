@@ -11,15 +11,33 @@ import ujson
 from tqdm.autonotebook import tqdm
 
 
+def slurm_query(command, attempts=5, initial_delay_seconds=2):
+    """Run a read-only Slurm query with bounded exponential backoff."""
+    for attempt in range(1, attempts + 1):
+        try:
+            return subprocess.check_output(command)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+            if attempt == attempts:
+                raise
+            delay = initial_delay_seconds * (2 ** (attempt - 1))
+            print(
+                f"Slurm query failed (attempt {attempt}/{attempts}); "
+                f"retrying in {delay}s: {' '.join(command)}",
+                flush=True,
+            )
+            time.sleep(delay)
+
+
 def get_running_jobs():
-    running_jobs = subprocess.check_output('squeue --me', shell=True).decode('utf-8').splitlines()
-    running_jobs = set(x.strip().split(" ")[0] for x in running_jobs[1:])
-    return running_jobs
+    output = slurm_query(
+        ["squeue", "--me", "--noheader", "--format=%A"]
+    ).decode("utf-8")
+    return {line.strip() for line in output.splitlines() if line.strip()}
 
 
 def get_running_jobs_by_name():
     """Return this user's active Slurm jobs keyed by their exact job name."""
-    output = subprocess.check_output(
+    output = slurm_query(
         ["squeue", "--me", "--noheader", "--format=%A|%j"]
     ).decode("utf-8")
     jobs_by_name = {}
@@ -142,7 +160,7 @@ def get_active_slurm_dependency(dependency):
     job_ids = [job_id for job_id in dependency.split(":")[1:] if job_id]
     states = []
     for job_id in job_ids:
-        output = subprocess.check_output(
+        output = slurm_query(
             ["sacct", "-j", job_id, "-X", "-n", "-o", "State"]
         ).decode("utf-8")
         states.extend(line.strip().split()[0] for line in output.splitlines() if line.strip())
