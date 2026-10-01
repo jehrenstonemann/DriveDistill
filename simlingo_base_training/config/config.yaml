@@ -1,0 +1,4 @@
+defaults:
+  - train_base
+  - experiment: distill_omnidrive_nuscenes
+  - _self_
