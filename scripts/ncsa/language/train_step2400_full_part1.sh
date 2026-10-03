@@ -27,6 +27,10 @@ RUN_NAME="${SIMLINGO_LANGUAGE_RUN_NAME:-step2400_full_part1_retrain}"
 MAX_EPOCHS="${SIMLINGO_LANGUAGE_MAX_EPOCHS:-10}"
 MAX_STEPS="${SIMLINGO_LANGUAGE_MAX_STEPS:-52050}"
 CHECKPOINT_INTERVAL="${SIMLINGO_LANGUAGE_CHECKPOINT_INTERVAL:-10410}"
+RESUME_PATH="${SIMLINGO_LANGUAGE_RESUME_PATH:-}"
+NUM_WORKERS="${SIMLINGO_LANGUAGE_NUM_WORKERS:-2}"
+DATALOADER_TIMEOUT_SECONDS="${SIMLINGO_DATALOADER_TIMEOUT_SECONDS:-300}"
+DATALOADER_PREFETCH_FACTOR="${SIMLINGO_DATALOADER_PREFETCH_FACTOR:-1}"
 
 if [[ "${SIMLINGO_SQFS_MOUNTED:-0}" != "1" ]]; then
     expected_sizes=(
@@ -72,10 +76,21 @@ fi
 if [[ -e "${RUN_ROOT}" ]]; then
     if [[ "${SLURM_RESTART_COUNT:-0}" -gt 0 ]] && compgen -G "${RUN_ROOT}/hpc_ckpt_*.ckpt" > /dev/null; then
         echo "Resuming Slurm-requeued run from ${RUN_ROOT}."
+        # Lightning discovers the newest HPC checkpoint in RUN_ROOT. Do not
+        # override it with the checkpoint used for the original manual resume.
+        RESUME_PATH=""
     else
         echo "Refusing to reuse output directory without a Slurm HPC checkpoint: ${RUN_ROOT}" >&2
         exit 1
     fi
+fi
+[[ "${NUM_WORKERS}" =~ ^[0-9]+$ ]]
+[[ "${DATALOADER_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]
+[[ "${DATALOADER_PREFETCH_FACTOR}" =~ ^[1-9][0-9]*$ ]]
+if [[ -n "${RESUME_PATH}" ]]; then
+    test -d "${RESUME_PATH}"
+    test -r "${RESUME_PATH}/latest"
+    echo "Restoring full training state from ${RESUME_PATH}."
 fi
 test -d /data/simlingo
 test -r "${STUDENT_CKPT}"
@@ -99,20 +114,36 @@ export OMP_NUM_THREADS=8
 export OPENBLAS_NUM_THREADS=1
 export MASTER_ADDR=localhost
 export NCCL_DEBUG=WARN
+export NCCL_ASYNC_ERROR_HANDLING=1
+export TORCH_NCCL_ASYNC_ERROR_HANDLING=1
+export TORCH_NCCL_ENABLE_MONITORING=1
+export TORCH_NCCL_HEARTBEAT_TIMEOUT_SEC="${DATALOADER_TIMEOUT_SECONDS}"
+export TOKENIZERS_PARALLELISM=false
+export SIMLINGO_DATALOADER_PERSISTENT_WORKERS=1
+export SIMLINGO_DATALOADER_TIMEOUT_SECONDS="${DATALOADER_TIMEOUT_SECONDS}"
+export SIMLINGO_DATALOADER_PREFETCH_FACTOR="${DATALOADER_PREFETCH_FACTOR}"
 export TRITON_CACHE_DIR="/tmp/${USER}/triton_${SLURM_JOB_ID}"
 export TORCH_EXTENSIONS_DIR="/tmp/${USER}/torch_extensions_${SLURM_JOB_ID}"
 export CC=gcc
 export CXX=g++
 export MAX_JOBS=8
 mkdir -p "${RUN_ROOT}/logs" "${TRITON_CACHE_DIR}" "${TORCH_EXTENSIONS_DIR}"
+echo "DataLoader: workers=${NUM_WORKERS} prefetch=${DATALOADER_PREFETCH_FACTOR} timeout=${DATALOADER_TIMEOUT_SECONDS}s persistent=1"
 
-python -u -m simlingo_base_training.train_distill_language \
-    "experiment=${EXPERIMENT}" \
-    gpus=2 \
-    "max_epochs=${MAX_EPOCHS}" \
-    "max_steps=${MAX_STEPS}" \
-    "checkpoint_every_n_train_steps=${CHECKPOINT_INTERVAL}" \
-    val_every_n_epochs=2 \
-    enable_wandb=false \
-    "name=${RUN_NAME}" \
+train_args=(
+    "experiment=${EXPERIMENT}"
+    gpus=2
+    "data_module.num_workers=${NUM_WORKERS}"
+    "max_epochs=${MAX_EPOCHS}"
+    "max_steps=${MAX_STEPS}"
+    "checkpoint_every_n_train_steps=${CHECKPOINT_INTERVAL}"
+    val_every_n_epochs=2
+    enable_wandb=false
+    "name=${RUN_NAME}"
     "hydra.run.dir=${RUN_ROOT}"
+)
+if [[ -n "${RESUME_PATH}" ]]; then
+    train_args+=(resume=true "resume_path=${RESUME_PATH}")
+fi
+
+python -u -m simlingo_base_training.train_distill_language "${train_args[@]}"

@@ -1,5 +1,6 @@
 # Standard library imports
 import itertools
+import os
 from typing import List
 
 # Third-party imports
@@ -245,11 +246,10 @@ class DataModule(LightningDataModule):
             self.train_dataset,
             batch_size=self.batch_size,
             # shuffle=True, # we use custom sampler instead
-            num_workers=self.num_workers,
             drop_last=True,
             collate_fn=self.dl_collate_fn,
             sampler=self.sampler_train,
-            pin_memory=True,
+            **self._dataloader_runtime_kwargs(),
         )
 
     def predict_dataloader(self):
@@ -257,10 +257,9 @@ class DataModule(LightningDataModule):
             self.predict_dataset,
             batch_size=self.batch_size,
             shuffle=False,
-            num_workers=self.num_workers,
             drop_last=True,
             collate_fn=self.dl_collate_fn,
-            pin_memory=True,
+            **self._dataloader_runtime_kwargs(),
         )
 
     def val_dataloader(self):
@@ -268,11 +267,31 @@ class DataModule(LightningDataModule):
             self.val_dataset,
             batch_size=self.batch_size,
             shuffle=False,
-            num_workers=self.num_workers,
             drop_last=True,
             collate_fn=self.dl_collate_fn,
-            pin_memory=True,
+            **self._dataloader_runtime_kwargs(),
         )
+
+    def _dataloader_runtime_kwargs(self):
+        """Bound loader memory and turn silent worker stalls into exceptions."""
+        num_workers = int(self.num_workers)
+        kwargs = {
+            "num_workers": num_workers,
+            "pin_memory": True,
+        }
+        if num_workers > 0:
+            kwargs.update(
+                persistent_workers=os.environ.get(
+                    "SIMLINGO_DATALOADER_PERSISTENT_WORKERS", "1"
+                ) != "0",
+                prefetch_factor=int(os.environ.get(
+                    "SIMLINGO_DATALOADER_PREFETCH_FACTOR", "1"
+                )),
+                timeout=int(os.environ.get(
+                    "SIMLINGO_DATALOADER_TIMEOUT_SECONDS", "300"
+                )),
+            )
+        return kwargs
 
 
     @line_profiler.profile

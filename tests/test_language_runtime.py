@@ -22,6 +22,7 @@ from simlingo_base_training.train_distill_language import (
     should_enable_lr_monitor,
 )
 from simlingo_base_training.utils.custom_types import DrivingInput, TrainingOutput
+from simlingo_training.dataloader.datamodule import DataModule
 
 
 class _Vision(nn.Module):
@@ -76,6 +77,28 @@ class _Language(nn.Module):
 
 
 class LanguageRuntimeTest(unittest.TestCase):
+    def test_dataloader_runtime_bounds_prefetch_and_detects_stalls(self):
+        data_module = DataModule.__new__(DataModule)
+        data_module.num_workers = 2
+        environment = {
+            "SIMLINGO_DATALOADER_PERSISTENT_WORKERS": "1",
+            "SIMLINGO_DATALOADER_PREFETCH_FACTOR": "1",
+            "SIMLINGO_DATALOADER_TIMEOUT_SECONDS": "300",
+        }
+        with mock.patch.dict(os.environ, environment, clear=False):
+            kwargs = data_module._dataloader_runtime_kwargs()
+
+        self.assertEqual(kwargs["num_workers"], 2)
+        self.assertTrue(kwargs["persistent_workers"])
+        self.assertEqual(kwargs["prefetch_factor"], 1)
+        self.assertEqual(kwargs["timeout"], 300)
+
+    def test_single_process_dataloader_omits_worker_only_options(self):
+        data_module = DataModule.__new__(DataModule)
+        data_module.num_workers = 0
+        kwargs = data_module._dataloader_runtime_kwargs()
+        self.assertEqual(kwargs, {"num_workers": 0, "pin_memory": True})
+
     def test_slurm_environment_spawns_local_workers_and_tracks_world_size(self):
         slurm_env = {
             "SLURM_JOB_ID": "12345",
