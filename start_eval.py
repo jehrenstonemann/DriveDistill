@@ -12,17 +12,22 @@ from tqdm.autonotebook import tqdm
 
 
 def slurm_query(command, attempts=5, initial_delay_seconds=2):
-    """Run a read-only Slurm query with bounded exponential backoff."""
-    for attempt in range(1, attempts + 1):
+    """Pause on Slurm outages; attempts caps backoff, not total retries."""
+    if attempts < 1:
+        raise ValueError("attempts must be positive")
+    attempt = 0
+    while True:
+        attempt += 1
         try:
-            return subprocess.check_output(command)
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
-            if attempt == attempts:
-                raise
-            delay = initial_delay_seconds * (2 ** (attempt - 1))
+            return subprocess.check_output(command, timeout=30)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
+            delay = min(
+                initial_delay_seconds * (2 ** min(attempt - 1, attempts - 1, 5)),
+                60,
+            )
             print(
-                f"Slurm query failed (attempt {attempt}/{attempts}); "
-                f"retrying in {delay}s: {' '.join(command)}",
+                f"Slurm query failed (attempt {attempt}, {exc}); "
+                f"pausing submissions for {delay}s: {' '.join(command)}",
                 flush=True,
             )
             time.sleep(delay)
@@ -35,8 +40,8 @@ def get_running_jobs():
     return {line.strip() for line in output.splitlines() if line.strip()}
 
 
-def get_running_jobs_by_name():
-    """Return this user's active Slurm jobs keyed by their exact job name."""
+def get_running_jobs_by_name(expected_names=None):
+    """Return relevant active Slurm jobs keyed by their exact job name."""
     output = slurm_query(
         ["squeue", "--me", "--noheader", "--format=%A|%j"]
     ).decode("utf-8")
@@ -45,6 +50,8 @@ def get_running_jobs_by_name():
         if not line.strip():
             continue
         job_id, job_name = line.strip().split("|", maxsplit=1)
+        if expected_names is not None and job_name not in expected_names:
+            continue
         if job_name in jobs_by_name:
             raise RuntimeError(
                 f"Multiple active Slurm jobs have the same name {job_name!r}: "
@@ -95,15 +102,27 @@ def set_attempt_paths(job, attempt):
 
 
 def get_latest_attempt(job):
-    run_dir = os.path.join(job["base_dir"], "run")
-    pattern = re.compile(
-        rf"^eval_{re.escape(job['route_id'])}_attempt_(\d+)\.sh$"
-    )
+    route_id = re.escape(job["route_id"])
+    attempt_sources = [
+        (
+            os.path.join(job["base_dir"], "run"),
+            re.compile(rf"^eval_{route_id}_attempt_(\d+)\.sh$"),
+        ),
+        (
+            os.path.join(job["base_dir"], "out"),
+            re.compile(rf"^{route_id}_attempt_(\d+)_out\.log$"),
+        ),
+        (
+            os.path.join(job["base_dir"], "err"),
+            re.compile(rf"^{route_id}_attempt_(\d+)_err\.log$"),
+        ),
+    ]
     attempts = []
-    for filename in os.listdir(run_dir):
-        match = pattern.match(filename)
-        if match:
-            attempts.append(int(match.group(1)))
+    for directory, pattern in attempt_sources:
+        for filename in os.listdir(directory):
+            match = pattern.match(filename)
+            if match:
+                attempts.append(int(match.group(1)))
     return max(attempts, default=0)
 
 
@@ -119,7 +138,12 @@ def get_job_ports(job_file):
 
 def recover_existing_jobs(job_queue):
     """Recover attempts and active Slurm IDs after restarting the launcher."""
-    running_by_name = get_running_jobs_by_name()
+    expected_names = {
+        f"{job['cfg'].get('job_name_prefix', job['cfg']['agent'])}_{job['seed']}_"
+        f"{job['cfg']['benchmark']}_{job['route_id']}"
+        for job in job_queue
+    }
+    running_by_name = get_running_jobs_by_name(expected_names)
     for job in job_queue:
         attempt = get_latest_attempt(job)
         if attempt > 0:
@@ -127,7 +151,7 @@ def recover_existing_jobs(job_queue):
             job["tries"] = max(job["tries"] - attempt, 0)
 
         job_name = (
-            f"{job['cfg']['agent']}_{job['seed']}_"
+            f"{job['cfg'].get('job_name_prefix', job['cfg']['agent'])}_{job['seed']}_"
             f"{job['cfg']['benchmark']}_{job['route_id']}"
         )
         job_id = running_by_name.get(job_name)
@@ -151,6 +175,13 @@ def get_max_num_parallel_jobs():
             return int(f.read())
     except Exception:
         return 1
+
+
+def select_partition(route_id, partitions):
+    """Deterministically shard routes across partitions without duplication."""
+    if not partitions:
+        raise ValueError("at least one Slurm partition is required")
+    return partitions[int(route_id) % len(partitions)]
 
 
 def get_active_slurm_dependency(dependency):
@@ -194,7 +225,10 @@ def filter_completed(jobs):
             if len(progress) < 2 or progress[0] < progress[1]:
                 need_to_resubmit = True
             else:
-                for record in evaluation_data['_checkpoint']['records']:
+                records = evaluation_data['_checkpoint'].get('records', [])
+                if not records or len(records) < progress[1]:
+                    need_to_resubmit = True
+                for record in records:
                     if record['status'] in [
                         "Failed - Agent couldn't be set up",
                         'Failed',
@@ -231,15 +265,19 @@ def kill_dead_jobs(jobs):
         if not os.path.exists(log):
             continue
 
-        with open(log) as f:
-            lines = f.readlines()
-        if len(lines) == 0:
+        # These logs can be very large; crash signatures appear near the end.
+        with open(log, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 65536))
+            tail = f.read().decode("utf-8", errors="replace")
+        if not tail:
             continue
 
-        if any("Watchdog exception" in line for line in lines) or \
-            "Engine crash handling finished; re-raising signal 11 for the default handler. Good bye.\n" in lines or \
-            "\x1b[91mStopping the route, the agent has crashed:\n" in lines:
-            subprocess.Popen(f"scancel {job_id}", shell=True)
+        if ("Watchdog exception" in tail
+                or "Engine crash handling finished; re-raising signal 11" in tail
+                or "Stopping the route, the agent has crashed:" in tail):
+            print(f"Cancelling crashed route job {job_id}: {log}", flush=True)
+            subprocess.run(["scancel", str(job_id)], check=False)
 
 
 def build_mode_config(mode: str, repo_root: str):
@@ -357,7 +395,7 @@ export LD_LIBRARY_PATH=$CUDA_HOME/lib64:$LD_LIBRARY_PATH
 
     with open(job_file, 'w', encoding='utf-8') as rsh:
         rsh.write(f'''#!/bin/bash
-#SBATCH --job-name={cfg["agent"]}_{seed}_{cfg["benchmark"]}_{route_id}
+#SBATCH --job-name={cfg.get("job_name_prefix", cfg["agent"])}_{seed}_{cfg["benchmark"]}_{route_id}
 #SBATCH --partition={partition_name}
 #SBATCH --account={account_name}
 #SBATCH -o {log_file}
@@ -366,7 +404,7 @@ export LD_LIBRARY_PATH=$CUDA_HOME/lib64:$LD_LIBRARY_PATH
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
 #SBATCH --mem={cfg["slurm_mem"]}
-#SBATCH --time={cfg["slurm_time"]}
+#SBATCH --time={job.get("slurm_time", cfg["slurm_time"])}
 #SBATCH --gres=gpu:1
 
 echo JOB ID $SLURM_JOB_ID
@@ -423,7 +461,27 @@ def parse_args():
         help="Optional route IDs to evaluate, for example --route-ids 007 024.",
     )
     parser.add_argument("--checkpoint", default=None, help="Optional override")
+    parser.add_argument(
+        "--job-name-prefix",
+        default=None,
+        help="Optional Slurm job-name prefix for this evaluation series.",
+    )
+    parser.add_argument(
+        "--teacher-vision-only",
+        action="store_true",
+        help="Run the SimLingo teacher checkpoint without language generation.",
+    )
     parser.add_argument("--partition", default="gpuA100x4")
+    parser.add_argument(
+        "--partitions",
+        nargs="+",
+        default=None,
+        help=(
+            "Optional deterministic partition cycle. When provided, route IDs are "
+            "sharded across these partitions; --partition remains the single-partition "
+            "fallback."
+        ),
+    )
     parser.add_argument("--account", default="bgpb-delta-gpu")
     parser.add_argument(
         "--slurm-dependency",
@@ -436,12 +494,24 @@ def parse_args():
         help="Slurm wall-time limit for each Bench2Drive route job, for example 00:20:00.",
     )
     parser.add_argument(
+        "--route-time-override",
+        action="append",
+        default=[],
+        metavar="ROUTE_ID=TIME",
+        help="Override the Slurm wall time for one route; may be repeated.",
+    )
+    parser.add_argument(
         "--slurm-mem",
         default=None,
         help="Slurm memory request for each Bench2Drive route job, for example 40gb.",
     )
     parser.add_argument("--conda-env", default=None)
     parser.add_argument("--carla-root", default="~/software/carla0915")
+    parser.add_argument(
+        "--viz-root",
+        default=None,
+        help="Optional root for visualization artifacts; useful for scratch storage.",
+    )
     parser.add_argument("--world-port-start", type=int, default=10000)
     parser.add_argument("--traffic-manager-port-start", type=int, default=30000)
     parser.add_argument("--seeds", nargs='+', type=int, default=[1])
@@ -513,7 +583,14 @@ def main():
 
     cfg = build_mode_config(args.mode, args.repo_root)
     cfg["out_root"] = args.out_root
-    cfg["partition"] = args.partition
+    if args.job_name_prefix is not None:
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", args.job_name_prefix):
+            raise ValueError("--job-name-prefix must use letters, numbers, underscores, or hyphens.")
+        cfg["job_name_prefix"] = args.job_name_prefix
+    partitions = args.partitions if args.partitions is not None else [args.partition]
+    if len(set(partitions)) != len(partitions):
+        raise ValueError(f"duplicate Slurm partitions are not allowed: {partitions}")
+    cfg["partitions"] = partitions
     cfg["account"] = args.account
     if args.conda_env is not None:
         cfg["conda_env"] = args.conda_env
@@ -535,6 +612,14 @@ def main():
             f"No checkpoint configured for --mode {args.mode}. Pass --checkpoint "
             f"or set {env_hint}."
         )
+    if args.teacher_vision_only:
+        if args.mode != "simlingo":
+            raise ValueError("--teacher-vision-only requires --mode simlingo.")
+        cfg["agent"] = "simlingo_teacher_vision_only"
+        cfg["extra_env"].update({
+            "SIMLINGO_TEACHER_VISION_ONLY": "1",
+            "SIMLINGO_DEBUG": "0",
+        })
     if args.student_hydra_config is not None:
         if args.mode != "student":
             raise ValueError("--student-hydra-config is only valid with --mode student.")
@@ -582,6 +667,21 @@ def main():
     routes = sorted([x for x in os.listdir(route_path) if x.endswith(".xml")])
 
     fill_zeros = 3 if cfg["benchmark"] == "bench2drive" else 2
+    route_time_overrides = {}
+    for override in args.route_time_override:
+        try:
+            route_id, wall_time = override.split("=", maxsplit=1)
+        except ValueError as exc:
+            raise ValueError(
+                f"Invalid --route-time-override {override!r}; expected ROUTE_ID=TIME."
+            ) from exc
+        route_id = route_id.zfill(fill_zeros)
+        if not re.fullmatch(r"(?:\d+-)?\d{2}:\d{2}:\d{2}", wall_time):
+            raise ValueError(
+                f"Invalid wall time {wall_time!r} for route {route_id}."
+            )
+        route_time_overrides[route_id] = wall_time
+
     if args.route_ids is not None:
         requested_route_ids = {str(route_id).zfill(fill_zeros) for route_id in args.route_ids}
         routes = [
@@ -611,7 +711,17 @@ def main():
             route_id = route.split("_")[-1][:-4].zfill(fill_zeros)
             route_full = os.path.join(route_path, route)
 
-            viz_path = os.path.join(base_dir, "viz", route_id)
+            if args.viz_root is None:
+                viz_base_dir = os.path.join(base_dir, "viz")
+            else:
+                viz_base_dir = os.path.join(
+                    args.viz_root,
+                    cfg["agent"],
+                    cfg["benchmark"],
+                    seed,
+                    "viz",
+                )
+            viz_path = os.path.join(viz_base_dir, route_id)
             os.makedirs(viz_path, exist_ok=True)
 
             result_file = os.path.join(base_dir, "res", f"{route_id}_res.json")
@@ -628,7 +738,10 @@ def main():
                 "base_dir": base_dir,
                 "attempt": 0,
                 "tries": cfg["tries"],
+                "partition": select_partition(route_id, cfg["partitions"]),
             }
+            if route_id in route_time_overrides:
+                job["slurm_time"] = route_time_overrides[route_id]
             job_queue.append(job)
 
     recover_existing_jobs(job_queue)
@@ -699,7 +812,13 @@ def main():
             set_attempt_paths(job, attempt)
 
             if job["cfg"]["benchmark"].lower() == "bench2drive":
-                bash_file_bench2drive(job, world_port, tm_port, args.partition, args.account)
+                bash_file_bench2drive(
+                    job,
+                    world_port,
+                    tm_port,
+                    job["partition"],
+                    args.account,
+                )
                 job["ports"] = {world_port, tm_port}
             else:
                 raise NotImplementedError(f"Benchmark {job['cfg']['benchmark']} not implemented.")
@@ -719,6 +838,7 @@ def main():
 
             print(f'submit {job["job_file"]}')
             print(f'mode={args.mode}, out_root={args.out_root}')
+            print(f'partition={job["partition"]}, route={job["route_id"]}')
             print(len(job_queue))
             break
 

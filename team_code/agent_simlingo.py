@@ -58,7 +58,7 @@ def get_entry_point():
     return 'LingoAgent'
 
 
-DEBUG = True # saves images during evaluation
+DEBUG = os.environ.get('SIMLINGO_DEBUG', '1') != '0' # saves images during evaluation
 HD_VIZ = False
 USE_UKF = True
 
@@ -171,6 +171,8 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
             ).to(self.device)
         torch.set_default_dtype(default_dtype)
         self.model.load_state_dict(torch.load(self.config_path))
+        self.model.predict_language = os.environ.get('SIMLINGO_TEACHER_VISION_ONLY') != '1'
+        print(f"SimLingo teacher predict_language={self.model.predict_language}", flush=True)
         self.iter = self.config_path.split("epoch=")[-1].split("/")[0]
         self.session = self.config_path.split("/")[-4]
         
@@ -864,7 +866,7 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
 
         del self.model
         del self.config
-        if self.cfg.data_module.encoder == 'llavanext':
+        if self.cfg.data_module.get('encoder') == 'llavanext' and hasattr(self, 'processor'):
             del self.processor
 
 

@@ -69,6 +69,13 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
         fail_reasons = {}
 
         repo_path = get_original_cwd()
+        # DeepSpeed relaunches worker ranks from Hydra's run directory. In
+        # those ranks get_original_cwd() can point at the run directory rather
+        # than this repository, so static prompt templates cannot be found.
+        if not (Path(repo_path) / 'data/augmented_templates/commentary_augmented.json').is_file():
+            fallback_repo_path = str(Path(__file__).resolve().parents[2])
+            print(f'[dataset] Using repository templates: {repo_path} -> {fallback_repo_path}', flush=True)
+            repo_path = fallback_repo_path
         
         # load templates
         template_file = f"{repo_path}/data/augmented_templates/commentary_augmented.json"

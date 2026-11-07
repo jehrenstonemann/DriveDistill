@@ -27,7 +27,7 @@ from simlingo_base_training.models.language_runtime import (
 from simlingo_base_training.utils.custom_types import DrivingInput
 from team_code.agent_simlingo_student import _build_student_driving_model, _load_student_state_dict
 from team_code.simlingo_utils import get_camera_extrinsics, get_camera_intrinsics
-from tools.inference_efficiency import measure_efficiency
+from tools.inference_efficiency import measure_cuda_event_latency, measure_efficiency
 
 
 def build_input(rgb_path: Path, measurement_path: Path, device: torch.device) -> DrivingInput:
@@ -73,6 +73,11 @@ def main() -> None:
     parser.add_argument("--language-warmup", type=int, default=10)
     parser.add_argument("--language-iterations", type=int, default=50)
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument(
+        "--timing-protocol",
+        choices=("efficiency", "unidrive_cuda_events"),
+        default="efficiency",
+    )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if not torch.cuda.is_available():
@@ -116,19 +121,28 @@ def main() -> None:
     driving_input = build_input(args.sample_rgb, args.sample_measurement, device)
 
     torch.backends.cudnn.benchmark = True
-    vision = measure_efficiency(
-        lambda: vision_forward(student, driving_input),
-        modules=(student,),
-        warmup=args.vision_warmup,
-        iterations=args.vision_iterations,
-        repeats=args.repeats,
-    )
+    if args.timing_protocol == "unidrive_cuda_events":
+        vision = measure_cuda_event_latency(
+            lambda: vision_forward(student, driving_input),
+            warmup=args.vision_warmup,
+            iterations=args.vision_iterations,
+            repeats=args.repeats,
+        )
+    else:
+        vision = measure_efficiency(
+            lambda: vision_forward(student, driving_input),
+            modules=(student,),
+            warmup=args.vision_warmup,
+            iterations=args.vision_iterations,
+            repeats=args.repeats,
+        )
     # Load the language branch only after the standalone driving measurement so
     # its resident weights are not attributed to the vision-only peak VRAM.
     language = LanguageRuntime.from_checkpoint(
         args.language_checkpoint, device, args.attention_implementation
     )
 
+    @torch.inference_mode()
     def combined_call():
         return driving_and_language_forward(
             student,
@@ -138,13 +152,21 @@ def main() -> None:
             force_max_tokens=True,
         )
 
-    combined = measure_efficiency(
-        combined_call,
-        modules=(student, language),
-        warmup=args.language_warmup,
-        iterations=args.language_iterations,
-        repeats=args.repeats,
-    )
+    if args.timing_protocol == "unidrive_cuda_events":
+        combined = measure_cuda_event_latency(
+            combined_call,
+            warmup=args.language_warmup,
+            iterations=args.language_iterations,
+            repeats=args.repeats,
+        )
+    else:
+        combined = measure_efficiency(
+            combined_call,
+            modules=(student, language),
+            warmup=args.language_warmup,
+            iterations=args.language_iterations,
+            repeats=args.repeats,
+        )
     combined_output = combined.pop("last_output")
     vision_output = vision.pop("last_output")
     sampled = combined_output[2]
@@ -170,6 +192,7 @@ def main() -> None:
         "driving_checkpoint_unexpected_keys": list(unexpected),
         "driving_policy_semantics": "Validated uncompressed step-2400 driving path is preserved; Perceiver-compressed features are used only for the Stage-2 language path",
         "timed_scope": "GPU-resident model inference only; excludes JPEG decode, CPU preprocessing, host-to-device transfer, PID control, and CARLA",
+        "timing_protocol": args.timing_protocol,
         "gpu": torch.cuda.get_device_name(0),
         "gpu_memory_bytes": torch.cuda.get_device_properties(0).total_memory,
         "torch_version": torch.__version__,

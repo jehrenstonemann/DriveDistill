@@ -60,6 +60,42 @@ def measure_latency(
     }
 
 
+def measure_cuda_event_latency(
+    callable_: Callable[[], object], warmup: int, iterations: int, repeats: int
+) -> dict:
+    """Match UniDriveVLA's synchronized A40 median-of-repeat timing protocol."""
+    if min(warmup, iterations, repeats) < 1:
+        raise ValueError("warmup, iterations, and repeats must be positive")
+    for _ in range(warmup):
+        callable_()
+    torch.cuda.synchronize()
+    repeat_ms = []
+    last_output = None
+    for _ in range(repeats):
+        torch.cuda.reset_peak_memory_stats()
+        start = torch.cuda.Event(enable_timing=True)
+        end = torch.cuda.Event(enable_timing=True)
+        start.record()
+        for _ in range(iterations):
+            last_output = callable_()
+        end.record()
+        torch.cuda.synchronize()
+        repeat_ms.append(float(start.elapsed_time(end)) / iterations)
+    median_ms = statistics.median(repeat_ms)
+    gib = 1024 ** 3
+    return {
+        "milliseconds_per_frame": median_ms,
+        "frames_per_second": 1000.0 / median_ms,
+        "repeat_milliseconds_per_frame": repeat_ms,
+        "warmup_iterations": warmup,
+        "iterations_per_repeat": iterations,
+        "repeat_count": repeats,
+        "peak_allocated_gib": torch.cuda.max_memory_allocated() / gib,
+        "peak_reserved_gib": torch.cuda.max_memory_reserved() / gib,
+        "last_output": last_output,
+    }
+
+
 def measure_peak_vram(callable_: Callable[[], object]) -> dict:
     """Measure total peak PyTorch device memory with model weights resident."""
     torch.cuda.empty_cache()

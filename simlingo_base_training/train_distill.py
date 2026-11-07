@@ -30,6 +30,14 @@ def main(cfg: TrainConfig):
     torch.set_float32_matmul_precision("high")
     pl.seed_everything(cfg.seed, workers=True)
 
+    if os.environ.get("SIMLINGO_ABLATION_REQUIRE_ALL_ONLY") == "1":
+        partitions = dict(cfg.data_module.train_partitions)
+        if partitions != {"all": 1.0}:
+            raise ValueError(
+                "Offline ablation requires only the all partition; "
+                f"resolved train_partitions={partitions}"
+            )
+
     if cfg.debug:
         os.environ["WANDB_MODE"] = "offline"
 
@@ -140,7 +148,9 @@ def main(cfg: TrainConfig):
         checkpoint_args["every_n_train_steps"] = cfg.checkpoint_every_n_train_steps
     checkpoint_callback = pl.callbacks.ModelCheckpoint(**checkpoint_args)
     callbacks = [checkpoint_callback, ModelSummary(max_depth=3)]
-    if not cfg.debug:
+    # Lightning disables loggers in fast_dev_run, and offline ablations may
+    # explicitly disable WandB. LearningRateMonitor needs an active logger.
+    if not cfg.debug and not cfg.fast_dev_run and loggers:
         callbacks.append(LearningRateMonitor(logging_interval="step"))
 
     # ------------------------------------------------------------------

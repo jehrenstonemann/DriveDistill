@@ -8,13 +8,27 @@
 #SBATCH --gres=gpu:2
 #SBATCH --mem=220G
 #SBATCH --time=24:00:00
-#SBATCH --signal=USR1@300
+#SBATCH --signal=USR1@900
+#SBATCH --requeue
 #SBATCH --output=/projects/bgpb/xhuang10/language_retrain_step2400/logs/train_%j.out
 #SBATCH --error=/projects/bgpb/xhuang10/language_retrain_step2400/logs/train_%j.err
 
 set -euo pipefail
 
-REPO_ROOT="${DRIVEDISTILL_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
+# Slurm copies the submitted script into /var/spool/slurmd, so BASH_SOURCE
+# cannot be used to infer the repository location inside a batch job.
+REPO_ROOT="${DRIVEDISTILL_REPO_ROOT:-${SLURM_SUBMIT_DIR:-/u/xhuang10/code/simlingo}}"
+test -r "${REPO_ROOT}/scripts/ncsa/language/train_step2400_full_part1.sh"
+if [[ -n "${SIMLINGO_LANGUAGE_SMOKE_OUT:-}" ]]; then
+    test -r "${SIMLINGO_LANGUAGE_SMOKE_OUT}"
+    test -r "${SIMLINGO_LANGUAGE_SMOKE_ERR}"
+    grep -Fq 'train/loss_step' "${SIMLINGO_LANGUAGE_SMOKE_OUT}"
+    grep -Fq "max_steps=${SIMLINGO_LANGUAGE_SMOKE_STEPS}" "${SIMLINGO_LANGUAGE_SMOKE_ERR}"
+    if [[ -n "${SIMLINGO_LANGUAGE_SMOKE_RESUME_PATH:-}" ]]; then
+        grep -Fq "Restoring full training state from ${SIMLINGO_LANGUAGE_SMOKE_RESUME_PATH}" "${SIMLINGO_LANGUAGE_SMOKE_OUT}"
+    fi
+    echo "One-step smoke validation passed: ${SIMLINGO_LANGUAGE_SMOKE_OUT}"
+fi
 SQFS_ROOT="${SIMLINGO_SQFS_ROOT:-/scratch/bgpb/xhuang10/simlingo_full_part1/sqfs}"
 LANGUAGE_DATA_ROOT="${SIMLINGO_LANGUAGE_DATA_ROOT:-/projects/bgpb/xhuang10/simlingo_language_data/full_part1}"
 COMMENTARY_SQFS="${SIMLINGO_COMMENTARY_SQFS:-${LANGUAGE_DATA_ROOT}/commentary_training.sqfs}"
@@ -31,6 +45,7 @@ RESUME_PATH="${SIMLINGO_LANGUAGE_RESUME_PATH:-}"
 NUM_WORKERS="${SIMLINGO_LANGUAGE_NUM_WORKERS:-2}"
 DATALOADER_TIMEOUT_SECONDS="${SIMLINGO_DATALOADER_TIMEOUT_SECONDS:-300}"
 DATALOADER_PREFETCH_FACTOR="${SIMLINGO_DATALOADER_PREFETCH_FACTOR:-1}"
+DATALOADER_PERSISTENT_WORKERS="${SIMLINGO_DATALOADER_PERSISTENT_WORKERS:-1}"
 
 if [[ "${SIMLINGO_SQFS_MOUNTED:-0}" != "1" ]]; then
     expected_sizes=(
@@ -79,6 +94,9 @@ if [[ -e "${RUN_ROOT}" ]]; then
         # Lightning discovers the newest HPC checkpoint in RUN_ROOT. Do not
         # override it with the checkpoint used for the original manual resume.
         RESUME_PATH=""
+    elif [[ "${SLURM_RESTART_COUNT:-0}" -gt 0 ]] && [[ -r "${RUN_ROOT}/checkpoints/last.ckpt/latest" ]]; then
+        RESUME_PATH="${RUN_ROOT}/checkpoints/last.ckpt"
+        echo "Resuming Slurm-requeued run from periodic checkpoint ${RESUME_PATH}."
     else
         echo "Refusing to reuse output directory without a Slurm HPC checkpoint: ${RUN_ROOT}" >&2
         exit 1
@@ -87,12 +105,14 @@ fi
 [[ "${NUM_WORKERS}" =~ ^[0-9]+$ ]]
 [[ "${DATALOADER_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]
 [[ "${DATALOADER_PREFETCH_FACTOR}" =~ ^[1-9][0-9]*$ ]]
+[[ "${DATALOADER_PERSISTENT_WORKERS}" == "0" || "${DATALOADER_PERSISTENT_WORKERS}" == "1" ]]
 if [[ -n "${RESUME_PATH}" ]]; then
     test -d "${RESUME_PATH}"
     test -r "${RESUME_PATH}/latest"
     echo "Restoring full training state from ${RESUME_PATH}."
 fi
 test -d /data/simlingo
+test -r /data/simlingo/training_1_scenario
 test -r "${STUDENT_CKPT}"
 test -r "${TEACHER_CKPT}"
 test -r "${LANGUAGE_DATA_ROOT}/buckets/buckets_paths.pkl"
@@ -103,6 +123,7 @@ conda activate "${CONDA_ENV}"
 cd "${REPO_ROOT}"
 
 export PYTHONPATH="${REPO_ROOT}:${PYTHONPATH:-}"
+export HYDRA_FULL_ERROR=1
 export SIMLINGO_STUDENT_CKPT="${STUDENT_CKPT}"
 export SIMLINGO_TEACHER_CKPT="${TEACHER_CKPT}"
 export SIMLINGO_OFFLINE_DATA_PATH=/
@@ -119,7 +140,7 @@ export TORCH_NCCL_ASYNC_ERROR_HANDLING=1
 export TORCH_NCCL_ENABLE_MONITORING=1
 export TORCH_NCCL_HEARTBEAT_TIMEOUT_SEC="${DATALOADER_TIMEOUT_SECONDS}"
 export TOKENIZERS_PARALLELISM=false
-export SIMLINGO_DATALOADER_PERSISTENT_WORKERS=1
+export SIMLINGO_DATALOADER_PERSISTENT_WORKERS="${DATALOADER_PERSISTENT_WORKERS}"
 export SIMLINGO_DATALOADER_TIMEOUT_SECONDS="${DATALOADER_TIMEOUT_SECONDS}"
 export SIMLINGO_DATALOADER_PREFETCH_FACTOR="${DATALOADER_PREFETCH_FACTOR}"
 export TRITON_CACHE_DIR="/tmp/${USER}/triton_${SLURM_JOB_ID}"
@@ -128,7 +149,7 @@ export CC=gcc
 export CXX=g++
 export MAX_JOBS=8
 mkdir -p "${RUN_ROOT}/logs" "${TRITON_CACHE_DIR}" "${TORCH_EXTENSIONS_DIR}"
-echo "DataLoader: workers=${NUM_WORKERS} prefetch=${DATALOADER_PREFETCH_FACTOR} timeout=${DATALOADER_TIMEOUT_SECONDS}s persistent=1"
+echo "DataLoader: workers=${NUM_WORKERS} prefetch=${DATALOADER_PREFETCH_FACTOR} timeout=${DATALOADER_TIMEOUT_SECONDS}s persistent=${DATALOADER_PERSISTENT_WORKERS}"
 
 train_args=(
     "experiment=${EXPERIMENT}"
@@ -143,7 +164,10 @@ train_args=(
     "hydra.run.dir=${RUN_ROOT}"
 )
 if [[ -n "${RESUME_PATH}" ]]; then
-    train_args+=(resume=true "resume_path=${RESUME_PATH}")
+    # Hydra parses '=' as override syntax even inside a quoted shell argument.
+    # DeepSpeed checkpoint names contain epoch=... and step=..., so escape
+    # those characters for Hydra's parser while preserving the real path.
+    train_args+=(resume=true "resume_path=${RESUME_PATH//=/\\=}")
 fi
 
 python -u -m simlingo_base_training.train_distill_language "${train_args[@]}"

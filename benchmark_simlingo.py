@@ -10,7 +10,7 @@ from transformers import AutoProcessor, AutoTokenizer
 from deepspeed.utils.zero_to_fp32 import get_fp32_state_dict_from_zero_checkpoint
 
 from simlingo_training.config import TrainConfig
-from tools.inference_efficiency import measure_efficiency
+from tools.inference_efficiency import measure_cuda_event_latency, measure_efficiency
 
 REPO_ROOT = Path(__file__).resolve().parent
 # If unset, profiling uses the first deterministic (seed-42) dataloader batch.
@@ -152,6 +152,50 @@ def main(cfg: TrainConfig):
     def teacher_call():
         with torch.autocast(device_type="cuda", dtype=torch.float16):
             return model(batch)
+
+    if os.environ.get("SIMLINGO_A40_TIMING") == "1":
+        if torch.cuda.get_device_name(0) != "NVIDIA A40":
+            raise RuntimeError("SIMLINGO_A40_TIMING requires an NVIDIA A40")
+        smoke = os.environ.get("SIMLINGO_TIMING_SMOKE") == "1"
+        warmup = 1 if smoke else 5
+        repeats = 1 if smoke else 3
+        model.predict_language = False
+        print("Timing teacher vision only...", flush=True)
+        vision = measure_cuda_event_latency(
+            teacher_call, warmup=warmup, iterations=2 if smoke else 20, repeats=repeats
+        )
+        vision.pop("last_output")
+        model.predict_language = True
+        print("Timing teacher vision+language...", flush=True)
+        combined = measure_cuda_event_latency(
+            teacher_call, warmup=warmup, iterations=2 if smoke else 10, repeats=repeats
+        )
+        _speed_wps, _route, language = combined.pop("last_output")
+        report = {
+            "benchmark": "simlingo_teacher_a40_four_path_table",
+            "smoke_test": smoke,
+            "checkpoint": load_path,
+            "sample_measurement": run_id_str,
+            "gpu": torch.cuda.get_device_name(0),
+            "torch_version": torch.__version__,
+            "timed_scope": "GPU-resident model inference; excludes data loading, preprocessing, transfer, PID, and CARLA",
+            "timing_protocol": (
+                "UniDriveVLA CUDA events; one warmup, one repeat (smoke)"
+                if smoke else "UniDriveVLA CUDA events; five warmups, three repeats, median of repeat means"
+            ),
+            "max_new_tokens": max_new_tokens,
+            "generation_protocol": "exactly max_new_tokens (EOS stopping disabled)",
+            "generated_tokens": getattr(model, "last_generated_tokens", None),
+            "generated_text": language[0] if language else "",
+            "vision_only": vision,
+            "vision_language": combined,
+        }
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        if output_path.exists():
+            raise FileExistsError(f"Refusing to overwrite {output_path}")
+        output_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(report, indent=2), flush=True)
+        return
 
     print("Profiling teacher efficiency...", flush=True)
     efficiency = measure_efficiency(
