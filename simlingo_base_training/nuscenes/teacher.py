@@ -178,7 +178,15 @@ class OmniDriveTeacher:
                 cfg.model.pretrained = None
                 cfg.model.train_cfg = None
                 model = build_model(cfg.model, test_cfg=cfg.get("test_cfg"))
-                load_checkpoint(model, str(self.checkpoint_path), map_location="cpu")
+                # Released checkpoint uses newer PEFT's base_layer wrapper;
+                # the pinned official environment exposes the base weights
+                # directly. Otherwise all attention projection base weights
+                # are silently skipped by MMCV's non-strict loader.
+                revisions = [(r"^module\.", "")]
+                if not any(".base_layer." in key for key in model.state_dict()):
+                    revisions.append((r"\.base_layer\.", "."))
+                load_checkpoint(model, str(self.checkpoint_path), map_location="cpu",
+                                revise_keys=revisions)
         except ImportError as exc:
             raise ImportError(
                 "run teacher caching inside the official OmniDrive torch/MMCV environment"

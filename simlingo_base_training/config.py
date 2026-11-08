@@ -151,6 +151,7 @@ class OmniDriveDistillModelConfig:
     carrier_weight: float = 1.0
     state_weight: float = 1.0
     vision_weight: float = 0.0
+    strict_teacher_targets: bool = False
     waypoint_ramp_fraction: float = 0.05
     lr: float = 3e-5
     vision_lr: float = 3e-5
@@ -191,6 +192,7 @@ class NuScenesLanguageModelConfig:
     language_ce_weight: float = 1.0
     language_kl_weight: float = 0.0
     language_kl_temperature: float = 1.0
+    language_kl_warmup_fraction: float = 0.1
 
     _target_: str = "simlingo_base_training.models.distill_omnidrive.NuScenesLanguageModel"
 
@@ -258,6 +260,7 @@ class TrainConfig:
 
     # max_steps: int = 100_000
     max_epochs: int = 20
+    on_policy_epochs: int = 3
     precision: str = "16-mixed"
     strategy: str = "deepspeed_stage_2" # deepspeed_stage_2 ddp
     accumulate_grad_batches: int = 1
@@ -265,6 +268,7 @@ class TrainConfig:
     # val_check_interval: int = 5000
     val_every_n_epochs: int = 1
     checkpoint_every_n_epochs: int = 1
+    checkpoint_save_top_k: int = 3
     limit_train_batches: Union[int, float] = 1.0
     limit_val_batches: Union[int, float] = 1.0
 

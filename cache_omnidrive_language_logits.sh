@@ -10,8 +10,9 @@
 #SBATCH --time=24:00:00
 
 set -euo pipefail
+source "${REPO_ROOT:-/projects/bgpb/zhua/DriveDistill}/env_project.sh"
 
-REPO_ROOT=${REPO_ROOT:-/u/zhua/DriveDistill}
+REPO_ROOT=${REPO_ROOT:-/projects/bgpb/zhua/DriveDistill}
 RUNTIME_ROOT=${RUNTIME_ROOT:-/projects/bgpb/zhua/Depth-Alignment-AV/simlingo_omnidrive_runtime}
 OMNIDRIVE_REPO=${OMNIDRIVE_REPO:-/projects/bgpb/zhua/Depth-Alignment-AV/OmniDrive}
 TEACHER_PYTHON=${TEACHER_PYTHON:-${RUNTIME_ROOT}/conda_env/omnidrive/bin/python}
@@ -35,7 +36,7 @@ unzip -q -o "$VQA_ZIP" "data_nusc/desc/${SPLIT}/*" -d "$LANGUAGE_ROOT"
 extract_args=()
 if [[ -n "${MAX_SAMPLES:-}" ]]; then
     extract_list=${TEMP_ROOT}/files.txt
-    "${STUDENT_PYTHON:-/u/zhua/simlingo/venv/bin/python}" - "$MANIFEST_DIR/${SPLIT}.jsonl" "$extract_list" "$MAX_SAMPLES" <<'PY'
+    "${STUDENT_PYTHON:-/projects/bgpb/zhua/DriveDistill/.envs/student/bin/python}" - "$MANIFEST_DIR/${SPLIT}.jsonl" "$extract_list" "$MAX_SAMPLES" <<'PY'
 import json, pathlib, sys
 paths, selected = set(), 0
 for line in pathlib.Path(sys.argv[1]).open():

@@ -15,6 +15,18 @@ from simlingo_base_training.utils.logging_project import setup_logging
 
 @hydra.main(config_path="config", config_name="config", version_base="1.1")
 def main(cfg: TrainConfig):
+    import math
+    import os
+    kl_weight = float(cfg.model.language_kl_weight)
+    if not math.isfinite(kl_weight) or kl_weight < 0:
+        raise ValueError("language_kl_weight must be finite and non-negative")
+    if kl_weight == 0 and os.environ.get("ALLOW_CE_ONLY") != "1":
+        raise ValueError("Refusing KL=0 without explicit ALLOW_CE_ONLY=1")
+    if kl_weight > 0 and (
+        not cfg.data_module.language_teacher_cache_required
+        or not cfg.data_module.language_teacher_cache_dir
+    ):
+        raise ValueError("KL requires a teacher logits cache with cache_required=true")
     torch.set_float32_matmul_precision("high")
     pl.seed_everything(cfg.seed, workers=True)
     if cfg.debug:
@@ -22,6 +34,10 @@ def main(cfg: TrainConfig):
         os.environ["WANDB_MODE"] = "offline"
     data_module = hydra.utils.instantiate(cfg.data_module)
     model = hydra.utils.instantiate(cfg.model)
+    if os.environ.get("NUSCENES_LANGUAGE_INIT_CKPT"):
+        # Warm-start the complete trained language head, unlike Stage-1 loading.
+        initial = torch.load(os.environ["NUSCENES_LANGUAGE_INIT_CKPT"], map_location="cpu")
+        model.load_state_dict(initial["state_dict"], strict=True)
     tokenizer = DrivingExplanationTokenizer(
         cfg.data_module.language_tokenizer_path,
         cfg.data_module.language_max_length,

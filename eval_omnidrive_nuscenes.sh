@@ -10,8 +10,9 @@
 #SBATCH --time=06:00:00
 
 set -euo pipefail
+source "${REPO_ROOT:-/projects/bgpb/zhua/DriveDistill}/env_project.sh"
 
-REPO_ROOT=${REPO_ROOT:-/u/zhua/DriveDistill}
+REPO_ROOT=${REPO_ROOT:-/projects/bgpb/zhua/DriveDistill}
 RUNTIME_ROOT=${RUNTIME_ROOT:-/projects/bgpb/zhua/Depth-Alignment-AV/simlingo_omnidrive_runtime}
 NUSCENES_SQFS_ROOT=${NUSCENES_SQFS_ROOT:-/work/hdd/bgpb/nuscene_raw}
 NUSCENES_META_ROOT=${NUSCENES_META_ROOT:-/projects/bgpb/zhua/Depth-Alignment-AV/nus_train_meta}
@@ -23,7 +24,7 @@ NUSCENES_ROOT=${SLURM_TMPDIR:-/tmp/simlingo_nuscenes_eval_${SLURM_JOB_ID:-local}
 NUSCENES_SQFS_COUNT=${NUSCENES_SQFS_COUNT:-10}
 PREDICTIONS=${PREDICTIONS:-${RUN_DIR}/predictions_val.json}
 METRICS=${METRICS:-${RUN_DIR}/metrics_val.json}
-STUDENT_ENV=${STUDENT_ENV:-/u/zhua/simlingo/venv}
+STUDENT_ENV=${STUDENT_ENV:-/projects/bgpb/zhua/DriveDistill/.envs/student}
 HF_HOME=${HF_HOME:-${RUNTIME_ROOT}/model_assets/huggingface}
 
 cd "$REPO_ROOT"
@@ -31,6 +32,7 @@ module load pytorch-conda/2.8
 set +u
 conda activate "$STUDENT_ENV"
 set -u
+source "$REPO_ROOT/env_project.sh"
 
 echo "START TIME: $(date)"
 nvidia-smi
@@ -63,7 +65,7 @@ echo "Extracting p1-p10 sqfs only to temporary storage: $NUSCENES_ROOT"
 extract_args=()
 if [[ "${SMOKE_TEST:-0}" == 1 ]]; then
     extract_list="$NUSCENES_ROOT/smoke_extract_files.txt"
-    python - "$MANIFEST" "$extract_list" <<'PY'
+    "$STUDENT_ENV/bin/python" - "$MANIFEST" "$extract_list" <<'PY'
 import json
 import pathlib
 import sys
@@ -87,7 +89,7 @@ export NUSCENES_ROOT
 export NUSCENES_MANIFEST_DIR=$(dirname "$MANIFEST")
 export OMNIDRIVE_TEACHER_CACHE=$TEACHER_CACHE
 echo "Generating val predictions from: $CHECKPOINT"
-python -m simlingo_base_training.predict_nuscenes \
+"$STUDENT_ENV/bin/python" -m simlingo_base_training.predict_nuscenes \
     --config "$RUN_DIR/.hydra/config.yaml" \
     --checkpoint "$CHECKPOINT" \
     --split val \
@@ -95,7 +97,7 @@ python -m simlingo_base_training.predict_nuscenes \
     --output "$PREDICTIONS"
 
 echo "Computing nuScenes planning metrics"
-python -m simlingo_base_training.eval_nuscenes \
+"$STUDENT_ENV/bin/python" -m simlingo_base_training.eval_nuscenes \
     --predictions "$PREDICTIONS" \
     --data-root "$NUSCENES_ROOT" \
     --manifest "$MANIFEST" \

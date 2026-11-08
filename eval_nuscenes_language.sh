@@ -10,18 +10,23 @@
 #SBATCH --time=12:00:00
 
 set -euo pipefail
+source "${REPO_ROOT:-/projects/bgpb/zhua/DriveDistill}/env_project.sh"
 
-REPO_ROOT=${REPO_ROOT:-/u/zhua/DriveDistill}
+REPO_ROOT=${REPO_ROOT:-/projects/bgpb/zhua/DriveDistill}
 RUNTIME_ROOT=${RUNTIME_ROOT:-/projects/bgpb/zhua/Depth-Alignment-AV/simlingo_omnidrive_runtime}
 NUSCENES_SQFS_ROOT=${NUSCENES_SQFS_ROOT:-/work/hdd/bgpb/nuscene_raw}
 MANIFEST_DIR=${MANIFEST_DIR:-${RUNTIME_ROOT}/manifests_canbus}
 TEACHER_CACHE=${TEACHER_CACHE:-${RUNTIME_ROOT}/teacher_cache/trainval_canbus}
 VQA_ZIP=${VQA_ZIP:-/projects/bgpb/zhua/Depth-Alignment-AV/omni_vqa/data_nusc.zip}
 TOKENIZER_PATH=${TOKENIZER_PATH:-${RUNTIME_ROOT}/model_assets/pretrain_qformer}
-STUDENT_ENV=${STUDENT_ENV:-/u/zhua/simlingo/venv}
+STUDENT_ENV=${STUDENT_ENV:-/projects/bgpb/zhua/DriveDistill/.envs/student}
 NUSCENES_SQFS_COUNT=${NUSCENES_SQFS_COUNT:-10}
 SPLIT=${SPLIT:-val}
 [[ -n "${RUN_DIR:-}" ]] || { echo "Set RUN_DIR to a language training output directory" >&2; exit 1; }
+if [[ "${LANGUAGE_TRAIN_MODE:-}" == on_policy && ! -f "$RUN_DIR/completed.json" ]]; then
+    echo "On-policy did not complete all rounds; refusing partial-run evaluation" >&2
+    exit 1
+fi
 CHECKPOINT=${CHECKPOINT:-${RUN_DIR}/checkpoints/last.ckpt}
 CONFIG=${CONFIG:-${RUN_DIR}/.hydra/config.yaml}
 OUTPUT=${OUTPUT:-${RUN_DIR}/language_eval_${SPLIT}.jsonl}
@@ -33,6 +38,7 @@ module load pytorch-conda/2.8
 set +u
 conda activate "$STUDENT_ENV"
 set -u
+source "$REPO_ROOT/env_project.sh"
 for required in "$VQA_ZIP" "$CHECKPOINT" "$CONFIG" "$TOKENIZER_PATH" "$MANIFEST_DIR/${SPLIT}.jsonl"; do
     [[ -e "$required" ]] || { echo "Missing required path: $required" >&2; exit 1; }
 done

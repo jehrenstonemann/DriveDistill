@@ -10,8 +10,9 @@
 #SBATCH --time=24:00:00
 
 set -euo pipefail
+source "${REPO_ROOT:-/projects/bgpb/zhua/DriveDistill}/env_project.sh"
 
-REPO_ROOT=${REPO_ROOT:-/u/zhua/DriveDistill}
+REPO_ROOT=${REPO_ROOT:-/projects/bgpb/zhua/DriveDistill}
 RUNTIME_ROOT=${RUNTIME_ROOT:-/projects/bgpb/zhua/Depth-Alignment-AV/simlingo_omnidrive_runtime}
 OMNIDRIVE_REPO=${OMNIDRIVE_REPO:-/projects/bgpb/zhua/Depth-Alignment-AV/OmniDrive}
 NUSCENES_SQFS_ROOT=${NUSCENES_SQFS_ROOT:-/work/hdd/bgpb/nuscene_raw}
@@ -19,7 +20,7 @@ NUSCENES_META_ROOT=${NUSCENES_META_ROOT:-/projects/bgpb/zhua/Depth-Alignment-AV/
 CAN_BUS_ZIP=${CAN_BUS_ZIP:-${RUNTIME_ROOT}/downloads/can_bus.zip}
 
 TEACHER_PYTHON=${TEACHER_PYTHON:-${RUNTIME_ROOT}/conda_env/omnidrive/bin/python}
-STUDENT_ENV=${STUDENT_ENV:-/u/zhua/simlingo/venv}
+STUDENT_ENV=${STUDENT_ENV:-/projects/bgpb/zhua/DriveDistill/.envs/student}
 MANIFEST_DIR=${MANIFEST_DIR:-${RUNTIME_ROOT}/manifests_canbus}
 TEACHER_CACHE=${TEACHER_CACHE:-${RUNTIME_ROOT}/teacher_cache/trainval_canbus}
 OMNIDRIVE_CHECKPOINT=${OMNIDRIVE_CHECKPOINT:-${RUNTIME_ROOT}/model_assets/omnidrive/iter_10548.pth}
@@ -38,6 +39,7 @@ module load pytorch-conda/2.8
 set +u
 conda activate "$STUDENT_ENV"
 set -u
+source "$REPO_ROOT/env_project.sh"
 
 echo "START TIME: $(date)"
 if [[ -n "${SLURM_JOB_ID:-}" ]]; then
@@ -187,7 +189,7 @@ if [[ -n "${TRAIN_RUN_NAME:-}" ]]; then
     train_args+=(wandb_name="$TRAIN_RUN_NAME")
 fi
 
-torchrun --standalone --nproc_per_node=1 \
+"$STUDENT_ENV/bin/python" -m torch.distributed.run --standalone --nproc_per_node=1 \
     "$REPO_ROOT/simlingo_base_training/train_omnidrive_nuscenes.py" \
     "${train_args[@]}"
 

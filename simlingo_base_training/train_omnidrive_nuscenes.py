@@ -1,6 +1,8 @@
 """Train the six-camera RT-VLA student from cached OmniDrive supervision."""
 
 import os
+import logging
+import sys
 
 import hydra
 import pytorch_lightning as pl
@@ -9,9 +11,33 @@ from omegaconf import OmegaConf
 from pytorch_lightning import Trainer
 from pytorch_lightning.callbacks import LearningRateMonitor, ModelSummary
 from pytorch_lightning.loggers import WandbLogger
+from lightning_fabric.plugins.environments import LightningEnvironment
 
 from simlingo_base_training.config import TrainConfig
 from simlingo_base_training.utils.logging_project import setup_logging
+
+
+def single_device_plugins(devices):
+    """A one-process run must not inherit an allocation's Slurm task count."""
+    return [LightningEnvironment()] if devices == 1 else None
+
+
+def repair_closed_console_streams():
+    """Sequential Hydra runs may inherit a Lightning handler to the last log."""
+    loggers = [logging.getLogger(), *logging.Logger.manager.loggerDict.values()]
+    for logger in loggers:
+        if not isinstance(logger, logging.Logger):
+            continue
+        for handler in logger.handlers:
+            if (isinstance(handler, logging.StreamHandler)
+                    and not isinstance(handler, logging.FileHandler)
+                    and getattr(handler.stream, "closed", False)):
+                handler.acquire()
+                try:
+                    # setStream() flushes the already-closed stream first.
+                    handler.stream = sys.stderr
+                finally:
+                    handler.release()
 
 
 def _load_weights(model, path: str) -> None:
@@ -30,6 +56,7 @@ def _load_weights(model, path: str) -> None:
 
 @hydra.main(config_path="config", config_name="config", version_base="1.1")
 def main(cfg: TrainConfig):
+    repair_closed_console_streams()
     torch.set_float32_matmul_precision("high")
     pl.seed_everything(cfg.seed, workers=True)
     if cfg.debug:
@@ -59,7 +86,7 @@ def main(cfg: TrainConfig):
         filename="{epoch:03d}",
         monitor="val/l2_3s",
         mode="min",
-        save_top_k=3,
+        save_top_k=cfg.checkpoint_save_top_k,
         save_last=True,
         every_n_epochs=cfg.checkpoint_every_n_epochs,
         auto_insert_metric_name=False,
@@ -81,6 +108,9 @@ def main(cfg: TrainConfig):
         )
 
     trainer = Trainer(
+        # One explicitly requested GPU is one process, even inside an salloc
+        # shell that inherited unrelated --ntasks/SLURM_NTASKS settings.
+        plugins=single_device_plugins(devices),
         accelerator=accelerator,
         devices=devices,
         strategy=strategy,

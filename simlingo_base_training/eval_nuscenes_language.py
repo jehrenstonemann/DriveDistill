@@ -85,12 +85,15 @@ def main():
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--split", default="val")
     parser.add_argument("--max-samples", type=int, default=0)
+    parser.add_argument("--rollout-only", action="store_true")
     args = parser.parse_args()
     cfg = OmegaConf.load(args.config)
     cfg.model.stage1_ckpt = args.checkpoint
     cfg.model.teacher_seed_path = ""
     cfg.model.allow_random_seeds = True
     cfg.data_module.predict_split = args.split
+    cfg.data_module.language_teacher_cache_dir = None
+    cfg.data_module.language_teacher_cache_required = False
     if args.max_samples:
         cfg.data_module.max_samples = args.max_samples
     model = hydra.utils.instantiate(cfg.model)
@@ -121,6 +124,7 @@ def main():
                     "sample_token": token,
                     "trajectory": points.float().tolist(),
                     "prediction": tokenizer.decode(ids.tolist()),
+                    "token_ids": rollout_token_ids(ids.tolist(), tokenizer.bos_id, tokenizer.eos_id),
                     "reference": reference,
                 })
                 if args.max_samples and len(rows) >= args.max_samples:
@@ -130,9 +134,20 @@ def main():
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    if args.rollout_only:
+        print(f"wrote {len(rows)} student rollouts to {output}")
+        return
     metrics = score(rows)
     output.with_suffix(".metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
     print(json.dumps(metrics, indent=2))
+
+
+def rollout_token_ids(ids, bos_id, eos_id):
+    """Preserve exact generated prefixes, trimming batch EOS padding."""
+    values = [int(i) for i in ids]
+    if eos_id in values:
+        values = values[:values.index(eos_id) + 1]
+    return [int(bos_id), *values]
 
 
 if __name__ == "__main__":

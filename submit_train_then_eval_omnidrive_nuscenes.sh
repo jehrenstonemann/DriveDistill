@@ -1,8 +1,9 @@
 #!/bin/bash
 
 set -euo pipefail
+source "${REPO_ROOT:-/projects/bgpb/zhua/DriveDistill}/env_project.sh"
 
-REPO_ROOT=${REPO_ROOT:-/u/zhua/DriveDistill}
+REPO_ROOT=${REPO_ROOT:-/projects/bgpb/zhua/DriveDistill}
 RUNTIME_ROOT=${RUNTIME_ROOT:-/projects/bgpb/zhua/Depth-Alignment-AV/simlingo_omnidrive_runtime}
 OUTPUT_ROOT=${OUTPUT_ROOT:-${RUNTIME_ROOT}/training_outputs}
 # The alphabetic prefix forces Hydra/OmegaConf to keep this as a string instead

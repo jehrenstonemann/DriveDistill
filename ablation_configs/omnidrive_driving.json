@@ -1,0 +1,21 @@
+{
+  "prefetch_shared_libraries": true,
+  "manifest_dir": "/projects/bgpb/zhua/Depth-Alignment-AV/simlingo_omnidrive_runtime/manifests_canbus",
+  "metadata_root": "/projects/bgpb/zhua/Depth-Alignment-AV/nus_train_meta",
+  "sqfs_root": "/work/hdd/bgpb/nuscene_raw",
+  "sqfs_count": 10,
+  "extract_threads": 4,
+  "teacher_python": "/projects/bgpb/zhua/Depth-Alignment-AV/simlingo_omnidrive_runtime/conda_env/omnidrive/bin/python",
+  "teacher_repo": "/projects/bgpb/zhua/Depth-Alignment-AV/OmniDrive",
+  "teacher_config": "projects/configs/OmniDrive/mask_eva_lane_det_vlm.py",
+  "teacher_checkpoint": "/projects/bgpb/zhua/Depth-Alignment-AV/simlingo_omnidrive_runtime/model_assets/omnidrive/iter_10548.pth",
+  "teacher_seed_path": "/projects/bgpb/zhua/Depth-Alignment-AV/simlingo_omnidrive_runtime/teacher_cache/trainval_canbus/teacher_carrier_seeds.pt",
+  "cache_root": "/projects/bgpb/zhua/Depth-Alignment-AV/simlingo_omnidrive_runtime/teacher_cache/driving_ablations",
+  "output_root": "/projects/bgpb/zhua/Depth-Alignment-AV/simlingo_omnidrive_runtime/training_outputs/driving_ablations",
+  "teacher_batch_size": 4,
+  "seeds": [42],
+  "loss_weights": {"gt": 1.0, "vision": 1.0, "carrier": 0.5, "state": 0.1, "waypoint": 0.5},
+  "training": {"max_epochs": 30, "batch_size": 8, "num_workers": 8, "lr": 0.00003, "vision_lr": 0.00003, "weight_decay": 0.1, "precision": "16-mixed", "accumulate_grad_batches": 1, "checkpoint_every_n_epochs": 1, "checkpoint_save_top_k": 3, "waypoint_ramp_fraction": 0.05},
+  "smoke": {"samples_per_split": 2, "batch_size": 2, "keep_checkpoints": false},
+  "evaluation": {"collision": true, "boundary": true}
+}

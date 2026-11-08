@@ -6,6 +6,7 @@ import argparse
 from collections import OrderedDict
 import json
 import os
+import pickle
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence
 
@@ -90,6 +91,26 @@ def _scene_groups(records: Sequence[Dict[str, Any]], batch_size: int):
         yield values[start : start + batch_size]
 
 
+class _CacheUnpickler(pickle.Unpickler):
+    """Legacy torch's allowed globals with stdlib primitive-opcode support."""
+
+    def find_class(self, module, name):
+        from torch._weights_only_unpickler import _get_allowed_globals
+        key = f"{module}.{name}"
+        allowed = _get_allowed_globals()
+        if key not in allowed:
+            raise pickle.UnpicklingError(f"Unsupported cache global: {key}")
+        return allowed[key]
+
+
+class _CachePickle:
+    Unpickler = _CacheUnpickler
+
+    @staticmethod
+    def load(stream, **kwargs):
+        return _CacheUnpickler(stream, **kwargs).load()
+
+
 def _load(path: Path) -> Optional[Dict[str, Any]]:
     if not path.is_file():
         return None
@@ -98,6 +119,18 @@ def _load(path: Path) -> Optional[Dict[str, Any]]:
             value = torch.load(path, map_location="cpu", weights_only=True)
         except TypeError:
             value = torch.load(path, map_location="cpu")
+        except pickle.UnpicklingError as exc:
+            # PyTorch 1.13's restricted VM lacks BINFLOAT (opcode 71), used
+            # by recovery temperature/top_p. Keep its global allowlist while
+            # letting stdlib pickle decode ordinary numeric metadata.
+            if not str(torch.__version__).startswith("1.13.") or "Unsupported operand 71" not in str(exc):
+                raise
+            # 1.13 torch.load also overwrites an explicit pickle_module when
+            # weights_only=False, so use its zip loader with our unpickler.
+            with torch.serialization._open_zipfile_reader(str(path)) as archive:
+                value = torch.serialization._load(
+                    archive, map_location="cpu", pickle_module=_CachePickle,
+                    encoding="utf-8")
     except Exception:
         return None
     return value if isinstance(value, dict) else None

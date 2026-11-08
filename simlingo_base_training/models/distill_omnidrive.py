@@ -574,6 +574,7 @@ class OmniDriveDistillModel(pl.LightningModule):
         carrier_weight: float = 1.0,
         state_weight: float = 1.0,
         vision_weight: float = 0.0,
+        strict_teacher_targets: bool = False,
         waypoint_ramp_fraction: float = 0.05,
         student_ckpt: str = "",
         **student_kwargs: Any,
@@ -599,6 +600,7 @@ class OmniDriveDistillModel(pl.LightningModule):
             "vision": float(vision_weight),
         }
         self.waypoint_ramp_fraction = float(waypoint_ramp_fraction)
+        self.strict_teacher_targets = bool(strict_teacher_targets)
         if student_ckpt:
             self._load_student_checkpoint(student_ckpt)
 
@@ -635,24 +637,32 @@ class OmniDriveDistillModel(pl.LightningModule):
         }
         teacher = batch.get("teacher")
         zero = output["trajectory"].sum() * 0.0
+        enforce = self.strict_teacher_targets and self.training
         if teacher is None:
+            if enforce and any(self.loss_weights[key] > 0 for key in ("waypoint", "carrier", "state", "vision")):
+                raise ValueError("Enabled KD losses require teacher targets; refusing zero-loss fallback")
             losses.update(waypoint=zero, carrier=zero, state=zero, vision=zero)
             return losses
-        losses["waypoint"] = _masked_smooth_l1(
+        if enforce and self.loss_weights["waypoint"] > 0 and not bool(teacher["teacher_trajectory_mask"].all()):
+            raise ValueError("Trajectory KD requires valid six-point teacher plans for every training sample")
+        losses["waypoint"] = (_masked_smooth_l1(
             output["trajectory"],
             teacher["teacher_trajectory"],
             teacher["teacher_trajectory_mask"],
-        )
-        losses["carrier"] = _normalized_mse(
+        ) if self.loss_weights["waypoint"] > 0 else zero)
+        losses["carrier"] = (_normalized_mse(
             output["object_carrier"], teacher["object_carrier"]
         ) + _normalized_mse(output["map_carrier"], teacher["map_carrier"])
-        losses["state"] = _normalized_mse(
+            if self.loss_weights["carrier"] > 0 else zero)
+        losses["state"] = (_normalized_mse(
             output["state_teacher"], teacher["state_token"]
-        )
+        ) if self.loss_weights["state"] > 0 else zero)
         teacher_visual = teacher.get("teacher_visual")
+        if enforce and self.loss_weights["vision"] > 0 and not torch.is_tensor(teacher_visual):
+            raise ValueError("Visual KD enabled but teacher_visual is absent")
         losses["vision"] = (
             _normalized_mse(output["vision_teacher"], teacher_visual)
-            if torch.is_tensor(teacher_visual)
+            if self.loss_weights["vision"] > 0 and torch.is_tensor(teacher_visual)
             else zero
         )
         return losses
@@ -663,6 +673,15 @@ class OmniDriveDistillModel(pl.LightningModule):
         weights = dict(self.loss_weights)
         weights["waypoint"] *= self._waypoint_ramp()
         total = sum(weights[name] * value for name, value in losses.items())
+        if stage == "train" and self.strict_teacher_targets:
+            for name, value in losses.items():
+                if weights[name] > 0 and not bool(torch.isfinite(value)):
+                    raise ValueError("Non-finite enabled driving loss: " + name)
+            if not getattr(self, "_reported_strict_losses", False):
+                print("[driving-ablation] first train losses=" + str(
+                    {name: float(value.detach()) for name, value in losses.items()}
+                ) + "; effective weights=" + str(weights), flush=True)
+                self._reported_strict_losses = True
         batch_size = output["trajectory"].size(0)
         self.log(f"{stage}/loss", total, prog_bar=True, batch_size=batch_size, sync_dist=True)
         for name, value in losses.items():
@@ -701,7 +720,7 @@ class OmniDriveDistillModel(pl.LightningModule):
             groups, weight_decay=self.weight_decay, betas=self.betas
         )
         total_steps = int(getattr(self.trainer, "estimated_stepping_batches", 0) or 0)
-        if total_steps <= 0:
+        if total_steps <= 1:
             return optimizer
         scheduler = torch.optim.lr_scheduler.OneCycleLR(
             optimizer,
@@ -732,6 +751,7 @@ class NuScenesLanguageModel(pl.LightningModule):
         language_ce_weight: float = 1.0,
         language_kl_weight: float = 0.0,
         language_kl_temperature: float = 1.0,
+        language_kl_warmup_fraction: float = 0.1,
         **student_kwargs: Any,
     ):
         super().__init__()
@@ -755,6 +775,9 @@ class NuScenesLanguageModel(pl.LightningModule):
         self.language_ce_weight = float(language_ce_weight)
         self.language_kl_weight = float(language_kl_weight)
         self.language_kl_temperature = float(language_kl_temperature)
+        self.language_kl_warmup_fraction = float(language_kl_warmup_fraction)
+        if not 0 <= self.language_kl_warmup_fraction <= 1:
+            raise ValueError("language_kl_warmup_fraction must be in [0,1]")
         if self.language_kl_temperature != 1.0:
             raise ValueError(
                 "sparse residual-bucket KL currently requires language_kl_temperature=1.0"
@@ -779,6 +802,11 @@ class NuScenesLanguageModel(pl.LightningModule):
         teacher_topk_log_probs = teacher_topk_log_probs.float()
         teacher_topk_probs = teacher_topk_log_probs.exp()
         teacher_other_log_prob = teacher_other_log_prob.float()
+        # Padding has log probability -inf. Mask before arithmetic to avoid
+        # 0 * -inf becoming NaN and contaminating all valid positions.
+        teacher_topk_log_probs = teacher_topk_log_probs.masked_fill(~mask[..., None], 0)
+        teacher_other_log_prob = teacher_other_log_prob.masked_fill(~mask, 0)
+        teacher_topk_probs = teacher_topk_probs.masked_fill(~mask[..., None], 0)
         teacher_other_prob = teacher_other_log_prob.exp()
         token_kl = (
             teacher_topk_probs
@@ -861,11 +889,18 @@ class NuScenesLanguageModel(pl.LightningModule):
                 language_teacher["attention_mask"],
                 self.language_kl_temperature,
             )
-        loss = self.language_ce_weight * ce_loss + self.language_kl_weight * kl_loss
+        kl_weight = self.language_kl_weight
+        trainer = getattr(self, "_trainer", None)
+        total_steps = int(getattr(trainer, "estimated_stepping_batches", 0) or 0)
+        if stage == "train" and total_steps and self.language_kl_warmup_fraction:
+            ramp_steps = max(1, int(total_steps * self.language_kl_warmup_fraction))
+            kl_weight *= min(1.0, (self.global_step + 1) / ramp_steps)
+        loss = self.language_ce_weight * ce_loss + kl_weight * kl_loss
         batch_size = logits.size(0)
         self.log(f"{stage}/language_loss", loss, prog_bar=True, batch_size=batch_size, sync_dist=True)
         self.log(f"{stage}/language_ce", ce_loss, batch_size=batch_size, sync_dist=True)
         self.log(f"{stage}/language_kl", kl_loss, batch_size=batch_size, sync_dist=True)
+        self.log(f"{stage}/language_kl_weight", kl_weight, batch_size=batch_size, sync_dist=True)
         self.log(
             f"{stage}/perplexity", ce_loss.detach().clamp(max=20).exp(),
             batch_size=batch_size, sync_dist=True,

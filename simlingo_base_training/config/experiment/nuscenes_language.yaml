@@ -48,8 +48,9 @@ model:
   weight_decay: 0.01
   warmup_fraction: 0.05
   language_ce_weight: 1.0
-  language_kl_weight: 0.0
+  language_kl_weight: 0.1
   language_kl_temperature: 1.0
+  language_kl_warmup_fraction: 0.1
   future_waypoints: 6
   carrier_hidden_size: 256
   carrier_layers: 2
@@ -62,6 +63,7 @@ model:
   depth_bins: 64
 
 max_epochs: 12
+on_policy_epochs: 3
 seed: 42
 gpus: 1
 strategy: auto

@@ -7,3 +7,10 @@ core.python.*
 slurm-*.out
 outputs/
 wandb/
+.envs/
+.cache/
+migration_reports/
+docs/
+tests/
+*.md
+*.bak_*

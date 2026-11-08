@@ -446,6 +446,7 @@ class NuScenesDataModule(LightningDataModule):
         language_teacher_cache_dir: Optional[str] = None,
         language_teacher_cache_required: bool = False,
         max_samples: int = 0,
+        val_teacher_cache_required: Optional[bool] = None,
         **_: Any,
     ):
         super().__init__()
@@ -456,6 +457,8 @@ class NuScenesDataModule(LightningDataModule):
         self.num_workers = num_workers
         self.student_image_size = student_image_size
         self.teacher_cache_required = teacher_cache_required
+        self.val_teacher_cache_required = (teacher_cache_required if val_teacher_cache_required is None
+                                           else bool(val_teacher_cache_required))
         self.require_full_future = require_full_future
         self.predict_split = predict_split
         self.history_frames = history_frames
@@ -489,7 +492,7 @@ class NuScenesDataModule(LightningDataModule):
     def setup(self, stage: Optional[str] = None) -> None:
         if stage in (None, "fit", "validate"):
             self.train_dataset = self._dataset("train", self.teacher_cache_required)
-            self.val_dataset = self._dataset("val", self.teacher_cache_required)
+            self.val_dataset = self._dataset("val", self.val_teacher_cache_required)
         if stage in (None, "predict", "test"):
             self.predict_dataset = self._dataset(self.predict_split, False)
 
