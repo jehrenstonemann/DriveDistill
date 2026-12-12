@@ -42,7 +42,7 @@ class NormZeroOne(nn.Module):
     def forward(self, x: Tensor) -> Tensor:
         """Normalise tensor to [0, 1] using values from min_max"""
         return (x - self.min_max[0]) / (self.min_max[1] - self.min_max[0])
-    
+
 class FocalLoss(nn.Module):
     def __init__(self, gamma: float = 0, size_average: bool = True):
         super(FocalLoss, self).__init__()
@@ -69,7 +69,7 @@ class WaypointInputAdaptor(nn.Module):
         hidden_size: hidden dimension used in Linear layers under the hood.
         norm_layer: the `Module` to use to normalize the values of the input tensor.
     """
-    
+
     def __init__(
         self, token_size: int = 258, hidden_size: int = 64, hidden_size2: int = 128, norm_layer: Optional[nn.Module] = None
     ):
@@ -94,10 +94,10 @@ class WaypointInputAdaptor(nn.Module):
 
 
 class DrivingAdaptor(nn.Module):
-    def __init__(self, 
-                hidden_size: int, 
-                mlp_dim=256, 
-                predict_route_as_wps=False, 
+    def __init__(self,
+                hidden_size: int,
+                mlp_dim=256,
+                predict_route_as_wps=False,
                 speed_wps_mode=False,
             ):
         super().__init__()
@@ -113,7 +113,7 @@ class DrivingAdaptor(nn.Module):
             self.route_head = nn.Sequential(
                 nn.Linear(hidden_size, mlp_dim*2), nn.SiLU(True),nn.Linear(mlp_dim*2, mlp_dim), nn.SiLU(True), nn.Linear(mlp_dim, 2, bias=False)
             )
-            
+
             self.queries = {'route': self.query_embeds_wps}
             self.sizes = {'route': self.future_waypoints}
             self.heads["route"] = self.route_head
@@ -136,7 +136,7 @@ class DrivingAdaptor(nn.Module):
         self.order.append('speed_wps')
 
 
-    def forward(self, 
+    def forward(self,
             driving_example: DrivingExample,
             **kwargs
             ) -> Dict[str, Tensor]:
@@ -145,7 +145,7 @@ class DrivingAdaptor(nn.Module):
             driving_input = driving_example.driving_input
         except AttributeError:
             driving_input = driving_example
-        
+
         b = driving_input.camera_images.shape[0]
         inputs = None
 
@@ -161,7 +161,7 @@ class DrivingAdaptor(nn.Module):
         return {"inputs": inputs, "inputs_mask": inputs_mask}
 
     def get_predictions(
-        self, 
+        self,
         features: Tensor,
         logits: Optional[Tensor] = None
     ) -> Dict:
@@ -176,7 +176,7 @@ class DrivingAdaptor(nn.Module):
 
             predictions[input_type] = prediction
             current_index += size
-        
+
         return predictions
 
 
@@ -185,7 +185,7 @@ class DrivingAdaptor(nn.Module):
     ) -> Dict[str, Tuple[Tensor, Tensor]]:
         label = example.driving_label
         assert label is not None
-        
+
         if self.predict_route_as_wps:
             label_route = label.path
         else:
@@ -207,7 +207,7 @@ class DrivingAdaptor(nn.Module):
 
             prediction = self.heads[input_type](features_tmp).cumsum(1)
             loss = F.smooth_l1_loss(prediction, label, reduction="none").sum(-1)
-            
+
             # if input_type == 'waypoints' and self.predict_route_as_wps:
             #     # compute cross track error
             #     cte = cross_track_error(prediction, label_waypoints)
@@ -240,14 +240,14 @@ class LanguageAdaptor(nn.Module):
             driving_input = example.driving_input
         except AttributeError:
             driving_input = example
-            
+
         b = driving_input.camera_images.size(0)
-        
+
         if inference:
             label = driving_input.prompt_inference
         else:
             label = driving_input.prompt
-            
+
         if label is not None:
             ids = label.phrase_ids.long()
             ids_valid = label.phrase_valid  # true => is fed into model

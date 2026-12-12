@@ -36,7 +36,7 @@ def parse_transform(info):
         ),
         carla.Rotation(
             roll=float(info[7][1:-1]),
-            pitch=float(info[8][:-1]), 
+            pitch=float(info[8][:-1]),
             yaw=float(info[9][:-1])
         )
     )

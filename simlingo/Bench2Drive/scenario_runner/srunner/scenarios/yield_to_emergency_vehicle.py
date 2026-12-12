@@ -30,7 +30,7 @@ from srunner.tools.background_manager import RemoveRoadLane, ReAddRoadLane
 class YieldToEmergencyVehicle(BasicScenario):
     """
     This class holds everything required for a scenario in which the ego has to yield its lane to emergency vehicle.
-    The background activity will be removed from the lane the emergency vehicle will pass through, 
+    The background activity will be removed from the lane the emergency vehicle will pass through,
     and will be recreated once the scenario is over.
 
     Should be on the highway which is long enough and has no junctions.
@@ -114,7 +114,7 @@ class YieldToEmergencyVehicle(BasicScenario):
         """
         Spawn the EV behind and wait for it to be close-by. After it has approached,
         give the ego a certain amount of time to yield to it.
-        
+
         Sequence:
         - RemoveRoadLane
         - ActorTransformSetter

@@ -84,7 +84,7 @@ class LateralPIDController(object):
         #     elif current_speed > 18*3.6:
         #         n_lookahead = n_lookahead + 3
         #     n_lookahead = int(min(n_lookahead, route_np.shape[0] - 1))  # range [2, 9] - but 0 and 1 are never used because n_lookahead is overwritten below
-            
+
         # else:
         #     n_lookahead = int(min(np.clip(self.speed_scale * current_speed + self.speed_offset, 24, 105), route_np.shape[0] - 1))
 
@@ -103,7 +103,7 @@ class LateralPIDController(object):
         yaw_path = np.arctan2(desired_heading_vec[1], desired_heading_vec[0])
         heading_error = (yaw_path) % (2*np.pi)
         heading_error = heading_error if heading_error < np.pi else heading_error - 2*np.pi
-        
+
         # the scaling doesn't deserve any specific purpose but is a leftover from a previous less efficient implementation,
         # on which we optimized the parameters
         heading_error = heading_error * 180. / np.pi / 90.

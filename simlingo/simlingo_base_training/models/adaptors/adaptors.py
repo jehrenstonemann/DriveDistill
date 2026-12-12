@@ -24,7 +24,7 @@ class WaypointInputAdaptor(nn.Module):
         hidden_size: hidden dimension used in Linear layers under the hood.
         norm_layer: the `Module` to use to normalize the values of the input tensor.
     """
-    
+
     def __init__(
         self, token_size: int = 258, hidden_size: int = 64, norm_layer: Optional[nn.Module] = None
     ):
@@ -86,10 +86,10 @@ class VectorInputAdaptor(nn.Module):
         return x
 
 class DrivingAdaptor(nn.Module):
-    def __init__(self, 
-                hidden_size: int, 
-                mlp_dim=256, 
-                predict_route_as_wps=False, 
+    def __init__(self,
+                hidden_size: int,
+                mlp_dim=256,
+                predict_route_as_wps=False,
                 speed_wps_mode=False,
             ):
         super().__init__()
@@ -105,7 +105,7 @@ class DrivingAdaptor(nn.Module):
             self.route_head = nn.Sequential(
                 nn.Linear(hidden_size, mlp_dim), nn.SiLU(True), nn.Linear(mlp_dim, 2, bias=False)
             )
-            
+
             self.queries = {'route': self.query_embeds_wps}
             self.sizes = {'route': self.future_waypoints}
             self.heads["route"] = self.route_head
@@ -128,7 +128,7 @@ class DrivingAdaptor(nn.Module):
         self.order.append('speed_wps')
 
 
-    def forward(self, 
+    def forward(self,
             driving_example: DrivingExample,
             **kwargs
             ) -> Dict[str, Tensor]:
@@ -137,7 +137,7 @@ class DrivingAdaptor(nn.Module):
             driving_input = driving_example.driving_input
         except AttributeError:
             driving_input = driving_example
-        
+
         b = driving_input.camera_images.shape[0]
         inputs = None
 
@@ -153,7 +153,7 @@ class DrivingAdaptor(nn.Module):
         return {"inputs": inputs, "inputs_mask": inputs_mask}
 
     def get_predictions(
-        self, 
+        self,
         features: Tensor
     ) -> Dict:
 
@@ -167,7 +167,7 @@ class DrivingAdaptor(nn.Module):
 
             predictions[input_type] = prediction
             current_index += size
-        
+
         return predictions
 
 
@@ -176,7 +176,7 @@ class DrivingAdaptor(nn.Module):
     ) -> Dict[str, Tuple[Tensor, Tensor]]:
         label = example.driving_label
         assert label is not None
-        
+
         if self.predict_route_as_wps:
             label_route = label.route_adjusted
         else:

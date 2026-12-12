@@ -27,14 +27,14 @@ def main(cfg: TrainConfig):
     cfg.model.vision_model.use_global_img = cfg.data_module.use_global_img
 
     data_module = hydra.utils.instantiate(
-        cfg.data_module, 
+        cfg.data_module,
         encoder_variant=cfg.model.vision_model.variant,
         llm_variant=cfg.model.language_model.variant,
         predict=False
     )
     model = hydra.utils.instantiate(
         cfg.model,
-        route_as=cfg.data_module.route_as, 
+        route_as=cfg.data_module.route_as,
         vision_model={
             "use_global_img": cfg.data_module.use_global_img,
             }
@@ -47,14 +47,14 @@ def main(cfg: TrainConfig):
             state_dict = torch.load(cfg.checkpoint, map_location="cpu")
         model.load_state_dict(state_dict)
 
-        
+
     # print config
     print(OmegaConf.to_yaml(cfg))
     os.environ["WANDB_DISABLE_CODE"] = "True"
-    
+
     if cfg.overfit > 0:
         overfit = cfg.overfit
-        
+
     # setup logging
     setup_logging(cfg)
 
@@ -111,17 +111,17 @@ def main(cfg: TrainConfig):
     lr_monitor = LearningRateMonitor(logging_interval='step')
     model_summary = ModelSummary(max_depth=3)
     callbacks=[
-        checkpoint_callback, 
-        model_summary, 
-        # ThroughputMonitor(batch_size_fn=lambda batch: batch.driving_input.camera_images.size(0)), 
+        checkpoint_callback,
+        model_summary,
+        # ThroughputMonitor(batch_size_fn=lambda batch: batch.driving_input.camera_images.size(0)),
         VisualiseCallback(interval=1000)
     ]
-    if not cfg.debug: 
+    if not cfg.debug:
         callbacks.append(lr_monitor)
-    
+
     print(f"Number of GPUS: {cfg.gpus}")
     overfit = 0
-    
+
     if cfg.gpus >= 1:
         trainer = Trainer(
             accelerator="gpu",

@@ -68,23 +68,23 @@ def get_waypoint_route(locs, grp):
     return route
 
 def main(args):
-    routes_file = args.file 
+    routes_file = args.file
     result_file = args.result_file
     Ability_Statistic = {}
     crash_route_list = []
     for key in Ability:
         Ability_Statistic[key] = [0, 0.]
     Success_Statistic = {}
-    
+
     with open(result_file, 'r') as f:
         data = json.load(f)
     records = data["_checkpoint"]["records"]
-                    
+
     tree = ET.parse(routes_file)
     root = tree.getroot()
     routes = root.findall('route')
     sorted_routes = sorted(routes, key=lambda x: x.get('town'))
-    
+
     carla_path = os.environ["CARLA_ROOT"]
     cmd1 = f"{os.path.join(carla_path, 'CarlaUE4.sh')} -RenderOffScreen -nosound -carla-rpc-port={args.port}"
     server = subprocess.Popen(cmd1, shell=True, preexec_fn=os.setsid)
@@ -92,7 +92,7 @@ def main(args):
     time.sleep(60)
     client = carla.Client(args.host, args.port)
     client.set_timeout(300)
-    
+
     current_town = sorted_routes[0].get('town')
     world = client.load_world(current_town)
     carla_map = world.get_map()
@@ -132,7 +132,7 @@ def main(args):
             for wp in waypoint_route:
                 count += 1
                 if wp.is_junction:
-                    break 
+                    break
             if not wp.is_junction:
                 raise RuntimeError("This route does not contain any junction-waypoint!")
             # +8 to ensure the ego pass the trigger volume
@@ -147,19 +147,19 @@ def main(args):
                 Ability_Statistic['Traffic_Signs'][1] += 1
         else:
             pass
-        
+
     Ability_Res = {}
     for ability, statis in Ability_Statistic.items():
         Ability_Res[ability] = float(statis[0])/float(statis[1])
-        
+
     for key, value in Ability_Res.items():
         print(key, ": ", value)
-    
+
     Ability_Res['mean'] = sum(list(Ability_Res.values())) / 5
     Ability_Res['crashed'] = crash_route_list
     with open(f"{result_file.split('.')[0]}_ability.json", 'w') as file:
         json.dump(Ability_Res, file, indent=4)
-        
+
     Success_Res = {}
     Route_num = 0
     Succ_Route_num = 0
@@ -180,4 +180,3 @@ if __name__=='__main__':
     argparser.add_argument('-p', '--port', nargs=1, default=4000, help='carla rpc port')
     args = argparser.parse_args()
     main(args)
-    

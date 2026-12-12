@@ -63,7 +63,7 @@ class KinematicBicycleModel():
         steers, throttles, brakes = actions[:, 0], actions[:, 1], actions[:, 2].astype(np.uint8)
         wheel_angles = self.steering_gain * steers
         slip_angles = np.arctan(self.rear_wheel_base / (self.front_wheel_base + self.rear_wheel_base) * np.tan(wheel_angles))
-        
+
         next_x = locations[:, 0] + speeds * np.cos(headings + slip_angles) * self.time_step
         next_y = locations[:, 1] + speeds * np.sin(headings + slip_angles) * self.time_step
         next_headings = headings + speeds / self.rear_wheel_base * np.sin(slip_angles) * self.time_step
@@ -91,7 +91,7 @@ class KinematicBicycleModel():
         steer, throttle, brake = action
         wheel_angle = self.steering_gain * steer
         slip_angle = np.arctan(self.rear_wheel_base / (self.front_wheel_base + self.rear_wheel_base) * np.tan(wheel_angle))
-        
+
         next_x = location[0] + speed * np.cos(heading + slip_angle) * self.time_step
         next_y = location[1] + speed * np.sin(heading + slip_angle) * self.time_step
         next_heading = heading + speed / self.rear_wheel_base * np.sin(slip_angle) * self.time_step

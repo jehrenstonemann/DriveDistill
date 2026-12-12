@@ -7,13 +7,13 @@ from simlingo_base_training.models.encoder.llavanext_model import LingoLlavaNext
 
 class LLaVAnextEncoderModel(nn.Module):
     def __init__(self,
-        variant: str, 
+        variant: str,
         embed_dim: int,
         freeze: bool,
         downsample_feature_grid_factor: int = 2,
         use_global_img = False,
     ):
-    
+
         super().__init__()
         self.num_cameras = 1
         self.num_frames = 1
@@ -26,12 +26,12 @@ class LLaVAnextEncoderModel(nn.Module):
         self.image_encoder.config.image_grid_pinpoints = [[336,672]] # this is done to save memory otherwise it would use higehr res input dependen on how we cut the image
         self.image_encoder.language_model = None
         print("\033[91m" + "Using LLaVA pretraining for the image encoder" + "\033[0m")
-        
+
         self.projection = nn.Linear(self.image_encoder.base_model.config.vision_config.intermediate_size, embed_dim)
         # Embeddings: BS, N_FRAMES, N_CAMS, N_PATCHES, EMBED_DIM
         self.temporal_encoding = nn.Parameter(0.02 * torch.randn(1, self.num_frames, 1, 1, embed_dim))
         self.camera_encoding = nn.Parameter(0.02 * torch.randn(1, 1, self.num_cameras, 1, embed_dim))
-        
+
         # freeze the paramaeters -> no gradient updates
         if freeze:
             for p in self.parameters():

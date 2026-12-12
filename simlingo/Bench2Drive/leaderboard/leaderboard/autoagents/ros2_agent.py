@@ -69,7 +69,7 @@ class ROS2Agent(ROSBaseAgent):
 
         self._path_publisher = self.ros_node.create_publisher(CarlaRoute, "/carla/hero/global_plan", qos_profile=QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self._path_gnss_publisher = self.ros_node.create_publisher(CarlaGnssRoute, "/carla/hero/global_plan_gnss", qos_profile=QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
-        
+
         self.ctrl_subscriber = self.ros_node.create_subscription(CarlaEgoVehicleControl, "/carla/hero/vehicle_control_cmd", self._vehicle_control_cmd_callback, qos_profile=QoSProfile(depth=1))
 
         wait_for_message(self.ros_node, "/carla/hero/status", Bool)

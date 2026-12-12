@@ -162,7 +162,7 @@ class DrivingDataModuleConfig:
     img_augmentation_prob: float = 0.5
     img_shift_augmentation: bool = True
     img_shift_augmentation_prob: float = 0.5 # 80% of the data that conains augmented views -> only a small portion of the dataset contains augmented views
-    
+
     num_route_points: int = 20
 
     use_town13: bool = True
@@ -200,7 +200,7 @@ class TrainConfig:
         # wandb_name: Optional[str] = f"debug"
         name: Optional[str] = "test"
         wandb_name: Optional[str] = f"{time.strftime('%Y_%m_%d_%H_%M_%S')}"
-    
+
 
     max_steps: int = -1
     checkpoint_every_n_train_steps: Optional[int] = None

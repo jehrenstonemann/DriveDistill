@@ -98,13 +98,13 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
         self.user_flag = None
         self.running = True
         self.custom_prompt = None
-        
+
         self.LMDRIVE_AUGM = False
         if self.LMDRIVE_AUGM:
                 command_templates_file = f"data/augmented_templates/lmdrive.json"
                 with open(command_templates_file, 'r') as f:
                         self.command_templates = ujson.load(f)
-        
+
         # used for interactive eval of instruction following
         # thread = threading.Thread(target=self.input_thread)
         # thread.daemon = True  # This makes the thread exit when the main program exits
@@ -150,7 +150,7 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
             cfg = OmegaConf.load(file)
         self.cfg = cfg
         self.cfg.model.vision_model.use_global_img = cfg.data_module.use_global_img
-    
+
         processor = AutoProcessor.from_pretrained(cfg.model.vision_model.variant, trust_remote_code=True)
         if 'tokenizer' in processor.__dict__:
                 self.tokenizer = processor.tokenizer
@@ -175,7 +175,7 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
         print(f"SimLingo teacher predict_language={self.model.predict_language}", flush=True)
         self.iter = self.config_path.split("epoch=")[-1].split("/")[0]
         self.session = self.config_path.split("/")[-4]
-        
+
         self.T = 1
         self.stuck_detector = 0
         self.force_move = 0
@@ -227,7 +227,7 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
                     route_only=False,  # with vehicles
                     roi=self.logger_region_of_interest,
             )
-        
+
         self.debug_save_path = self.save_path + '/debug_viz' + f'/{self.session}/iter_{self.iter}/{route_type}/{route_number}_{time.strftime("%Y_%m_%d_%H_%M_%S")}'
         Path(self.debug_save_path).mkdir(parents=True, exist_ok=True)
         self.save_path_metric = self.debug_save_path + '/metric'
@@ -236,7 +236,7 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
         if DEBUG:
             self.save_path_img = self.debug_save_path + '/images'
             Path(self.save_path_img).mkdir(parents=True, exist_ok=True)
-            
+
     def input_thread(self):
         while self.running:
             user_input = input("Enter a command for the vehicle. 1: turn left, 2: turn right, 3: lane change left, 4: lane change right, 5: stop, 6: accelerate: ")
@@ -254,13 +254,13 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
                 #   self.user_command = 'stop'
                 # elif int(user_input) == 6:
                 #   self.user_command = 'accelerate'
-                    
+
             else:
                 self.user_command = str(user_input)
-                
+
             if user_input.strip().lower() == "exit":
                 self.running = False
-            
+
             print(f"User command: {self.user_command}")
             print(f"User flag: {self.user_flag}")
 
@@ -350,7 +350,7 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
                 'type': 'sensor.speedometer',
                 'reading_frequency': self.config.carla_fps,
                 'id': 'speed'
-        }, 
+        },
         ]
 
         return sensors
@@ -385,35 +385,35 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
 
         rgbs = rgb
         image_sizes = None
-        
+
         if 'internvl2' in self.cfg.model.vision_model.variant.lower():
             T, C, H, W = rgbs.shape
             transform = build_transform(input_size=448)
             images_processed_tmp = []
             images_sizes_tmp = []
-            
+
             image = Image.fromarray(rgbs.squeeze(0).transpose(1, 2, 0))
             images = dynamic_preprocess(image, image_size=448, use_thumbnail=self.cfg.model.vision_model.use_global_img, max_num=2)
             pixel_values = [transform(image) for image in images]
             pixel_values = torch.stack(pixel_values)
             images_processed_tmp.append(pixel_values)
             images_sizes_tmp.append([image.size[1], image.size[0]])
-            
+
             images_processed = {
-                    'pixel_values': torch.stack(images_processed_tmp), 
+                    'pixel_values': torch.stack(images_processed_tmp),
                     'image_sizes': torch.tensor(images_sizes_tmp)
-                    }  
+                    }
             processed_image = images_processed['pixel_values']
             num_patches = processed_image.shape[1]
             new_height = processed_image.shape[3]
             new_width = processed_image.shape[4]
             processed_image = processed_image.view(1, self.T, num_patches, C, new_height, new_width)
-            
+
         else:
             raise NotImplementedError(f"Encoder {self.cfg.data_module.encoder} not implemented yet")
-        
+
         gps_pos = self._route_planner.convert_gps_to_carla(input_data['gps'][1])
-        
+
         compass = t_u.preprocess_compass(input_data['imu'][1][-1])
 
         result = {
@@ -435,7 +435,7 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
             result['gps'] = filtered_state[0:2]
         else:
             result['gps'] = np.array([gps_pos[0], gps_pos[1]])
-            
+
         speed = round(input_data['speed'][1]['speed'], 1)
 
         waypoint_route = self._route_planner.run_step(np.append(result['gps'], gps_pos[2]))
@@ -449,11 +449,11 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
         else:
             target_point, far_command = waypoint_route[0]
             next_target_point, next_far_command = waypoint_route[0]
-            
-            
+
+
         if self.last_command_tmp != far_command:
             self.last_command = self.last_command_tmp
-        
+
         self.last_command_tmp = far_command
         if (target_point != self.target_point_prev).all():
             self.target_point_prev = target_point
@@ -477,16 +477,16 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
             target_points_np = np.array(target_points)
             target_points = torch.from_numpy(target_points_np).to(self.device, dtype=torch.float32).unsqueeze(0)
             result['route'] = target_points
-            
+
             placeholder_values = {'<TARGET_POINT>': target_points_np}
             tmp = {}
             for key, value in placeholder_values.items():
                     token_nr_key = self.tokenizer.convert_tokens_to_ids(key)
                     tmp[token_nr_key] = value
             placeholder_batch_list.append(tmp)
-            
+
             prompt_tp = "Target waypoint: <TARGET_POINT><TARGET_POINT>."
-            
+
         elif self.config.eval_route_as == 'command':
             # get distance from target_point
             dist_to_command = np.linalg.norm(ego_target_point)
@@ -497,7 +497,7 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
                     3: 'go straight at the next intersection',
                     4: 'follow the road',
                     5: 'do a lane change to the left',
-                    6: 'do a lane change to the right',        
+                    6: 'do a lane change to the right',
             }
             command_template_mappings = {
                     1: [0, 2, 4, 7],
@@ -512,24 +512,24 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
                 lmdrive_command = random.choice(self.command_templates[str(lmdrive_index)])
                 lmdrive_command = lmdrive_command.replace('[x]', str(dist_to_command))
                 prompt_tp = f'Command: {lmdrive_command}'
-                
+
             else:
                 command = map_command[far_command]
                 next_command = map_command[next_far_command]
                 if self.last_command in [1, 2, 3] and far_command == 4:
                     next_command = command
                     command = map_command[self.last_command]
-                    
+
                 if command != next_command:
                         next_command = f' then {next_command}'
                 else:
                         next_command = ''
-                        
+
                 if far_command == 4:
                         prompt_tp = f'Command: {command}{next_command}.'
                 else:
                         prompt_tp = f'Command: {command} in {dist_to_command} meter{next_command}.'
-                
+
         else:
             result['route'] = route_img
 
@@ -537,7 +537,7 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
             prompt = f"Current speed: {speed} m/s. {prompt_tp} What should the ego do next?"
         else:
             prompt = f"Current speed: {speed} m/s. {prompt_tp} Predict the waypoints."
-        
+
         if self.custom_prompt is not None:
             if self.user_flag == 2 or self.user_flag == 3:
                 prompt = f"Current speed: {speed} m/s. {self.custom_prompt}"
@@ -559,10 +559,10 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
         assert C == 3
 
         speed = round(speed, 1)
-        
+
         self.prompt_tp = prompt_tp
         self.prompt = prompt
-        
+
         conversation_all = [
                 {
                 "role": "user",
@@ -584,7 +584,7 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
                 for i in range(len(conv)):
                         questions.append(conv[i]['content'][0]['text'])
                         conv[i]['content'] = conv[i]['content'][0]['text']
-                        
+
         cache_dir = f"pretrained/{(self.cfg.model.vision_model.variant.split('/')[1])}"
         # get absolute path from workspace dir not wokring dir
         cache_dir = to_absolute_path(cache_dir)
@@ -592,20 +592,20 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
         if not os.path.exists(model_path):
                 from huggingface_hub import snapshot_download
                 snapshot_download(repo_id=self.cfg.model.vision_model.variant, local_dir=cache_dir)
-                
+
         #import from file from model_path
         spec = importlib.util.spec_from_file_location('get_conv_template', model_path)
         conv_module = importlib.util.module_from_spec(spec)
         sys.modules['get_conv_template'] = conv_module
         spec.loader.exec_module(conv_module)
-        
+
         if not hasattr(self, 'tmp_config'):
                 self.tmp_config = AutoConfig.from_pretrained(self.cfg.model.vision_model.variant, trust_remote_code=True)
                 image_size = self.tmp_config.force_image_size or self.tmp_config.vision_config.image_size
                 patch_size = self.tmp_config.vision_config.patch_size
-                
+
                 self.num_image_token = int((image_size // patch_size) ** 2 * (self.tmp_config.downsample_ratio ** 2))
-                
+
         prompt_batch_list = []
         for idx, conv in enumerate(conv_batch_list):
                 question = questions[idx]
@@ -613,7 +613,7 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
                         question = '<image>\n' + question
                 template = conv_module.get_conv_template('internlm2-chat')
                 template_inference = None
-                
+
                 template_inference = conv_module.get_conv_template('internlm2-chat')
                 for conv_part_idx, conv_part in enumerate(conv):
                         if conv_part['role'] == 'assistant':
@@ -626,12 +626,12 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
                                 template.append_message(template.roles[0], conv_part['content'])
                         else:
                                 raise ValueError(f"Role {conv_part['role']} not supported")
-                            
+
                 query = template.get_prompt()
                 # remove system prompt
                 system_prompt = template.system_template.replace('{system_message}', template.system_message) + template.sep
                 query = query.replace(system_prompt, '')
-                
+
                 IMG_START_TOKEN='<img>'
                 IMG_END_TOKEN='</img>'
                 IMG_CONTEXT_TOKEN='<IMG_CONTEXT>'
@@ -640,13 +640,13 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
                 image_tokens = IMG_START_TOKEN + IMG_CONTEXT_TOKEN * self.num_image_token * num_patches_all + IMG_END_TOKEN
                 query = query.replace('<image>', image_tokens, 1)
                 prompt_batch_list.append(query)
-                
+
         prompt_tokenized = self.tokenizer(prompt_batch_list, padding=True, return_tensors="pt", return_offsets_mapping=True, add_special_tokens=False)
         prompt_tokenized_ids = prompt_tokenized["input_ids"]
         prompt_tokenized_char_offsets = prompt_tokenized["offset_mapping"].view(1, -1, 2)
         prompt_tokenized_valid = prompt_tokenized["input_ids"] != self.tokenizer.pad_token_id
         prompt_tokenized_mask = prompt_tokenized_valid
-        
+
         ll = LanguageLabel(
                 phrase_ids=prompt_tokenized_ids.to(self.device),
                 phrase_valid=prompt_tokenized_valid.to(self.device),
@@ -723,7 +723,7 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
                 pred_route_img_coords = project_points(pred_route[0].detach().cpu().numpy(), camera_intrinsics, tvec=tvec, rvec=rvec)
                 for points_2d in pred_route_img_coords:
                         draw.ellipse((points_2d[0]-3, points_2d[1]-3, points_2d[0]+3, points_2d[1]+3), fill=(255, 0, 0, 255))
-            
+
             if pred_speed_wps is not None:
                 pred_speed_wps_img_coords = project_points(pred_speed_wps[0].detach().cpu().numpy(), camera_intrinsics, tvec=tvec, rvec=rvec)
                 for points_2d in pred_speed_wps_img_coords:
@@ -754,7 +754,7 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
                 lines = textwrap.wrap(f"Prompt: {self.prompt}", width=line_width)
                 for idx, line in enumerate(lines):
                         draw.text((10, y_start + y_dist*(idx)), line, font=font, fill=(255, 255, 255, 255))
-                
+
                 y_start = H + 20 + y_dist*(idx+1)
 
                 lines = textwrap.wrap(f"Answer: {language[0]}", width=line_width)
@@ -763,7 +763,7 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
 
             # save
             image.save(f"{self.save_path_img}/{self.step}.png")
-            
+
         steer, throttle, brake = self.control_pid(pred_route, gt_velocity, pred_speed_wps)
 
         # # 0.1 is just an arbitrary low number to threshold when the car is stopped
@@ -790,7 +790,7 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
             self.control = carla.VehicleControl(0.0, 0.0, 1.0)
         else:
             self.control = control
-            
+
         metric_info = self.get_metric_info()
         self.metric_info[self.step] = metric_info
         if self.save_path_metric is not None and self.step % 1 == 0:
@@ -831,7 +831,7 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
         steer = round(steer, 3)
 
         return steer, throttle, brake
-    
+
     # In: Waypoints NxD
     # Out: Waypoints NxD equally spaced 0.1 across D
     def interpolate_waypoints(self, waypoints):
@@ -856,7 +856,7 @@ class LingoAgent(autonomous_agent.AutonomousAgent):
                     interp_points = waypoints[None, -1]
 
             return interp_points
-    
+
     def destroy(self, results=None):  # pylint: disable=locally-disabled, unused-argument
         """
         Gets called after a route finished.

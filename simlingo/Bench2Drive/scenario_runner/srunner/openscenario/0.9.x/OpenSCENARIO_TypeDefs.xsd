@@ -1,8 +1,8 @@
 <?xml version="1.0"?>
 <xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema">
-    
+
     <xsd:import namespace="http://www.w3.org/XML/1998/namespace" schemaLocation="http://www.w3.org/2001/xml.xsd"/>
-    
+
     <xsd:annotation>
         <xsd:documentation>
             XML Schema Type Definitions for OpenSCENARIO XML files - Version Draft 0.9.1, (c)2017 by VIRES Simulationstechnologie GmbH, Germany
@@ -20,15 +20,15 @@
             </xsd:element>
         </xsd:sequence>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCFile">
         <xsd:attribute name="filepath"  type="xsd:string" use="required"/>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCDirectory">
         <xsd:attribute name="path"  type="xsd:string" use="required"/>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCCatalogs">
         <xsd:all>
             <xsd:element name="VehicleCatalog">
@@ -96,13 +96,13 @@
             </xsd:element>
         </xsd:all>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCConditionGroup">
         <xsd:sequence>
             <xsd:element name="Condition" type="OSCCondition" maxOccurs="unbounded"/>
         </xsd:sequence>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCCatalogReference">
         <xsd:sequence>
             <xsd:element name="OSCParameterAssignment" minOccurs="0"/>
@@ -110,7 +110,7 @@
         <xsd:attribute name="catalogName"   type="xsd:string" use="required"/>
         <xsd:attribute name="entryName"     type="xsd:string" use="required"/>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCParameterAssignment">
         <xsd:sequence>
             <xsd:element name="Parameter">
@@ -121,7 +121,7 @@
             </xsd:element>
         </xsd:sequence>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCUserDataList">
         <xsd:sequence>
             <xsd:element name="UserData" minOccurs="0" maxOccurs="unbounded">
@@ -132,7 +132,7 @@
             </xsd:element>
         </xsd:sequence>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCFileHeader">
         <xsd:attribute name="revMajor"      type="xsd:unsignedShort" use="required"/>
         <xsd:attribute name="revMinor"      type="xsd:unsignedShort" use="required"/>
@@ -140,7 +140,7 @@
         <xsd:attribute name="description"   type="xsd:string" use="required"/>
         <xsd:attribute name="author"        type="xsd:string" use="required"/>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCPedestrian">
         <xsd:all>
             <xsd:element name="ParameterDeclaration" type="OSCParameterDeclaration" minOccurs="0"/>
@@ -152,7 +152,7 @@
         <xsd:attribute name="name"      type="xsd:string" use="required"/>
         <xsd:attribute name="category"  type="Enum_Pedestrian_category" use="required"/>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCVehicle">
         <xsd:all>
             <xsd:element name="ParameterDeclaration" type="OSCParameterDeclaration" minOccurs="0"/>
@@ -178,7 +178,7 @@
         <xsd:attribute name="name"      type="xsd:string" use="required"/>
         <xsd:attribute name="category"  type="Enum_Vehicle_category" use="required"/>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCAxle">
         <xsd:attribute name="maxSteering"   type="xsd:double" use="required"/>
         <xsd:attribute name="wheelDiameter" type="xsd:double" use="required"/>
@@ -186,7 +186,7 @@
         <xsd:attribute name="positionX"     type="xsd:double" use="required"/>
         <xsd:attribute name="positionZ"     type="xsd:double" use="required"/>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCMiscObject">
         <xsd:all>
             <xsd:element name="ParameterDeclaration" type="OSCParameterDeclaration" minOccurs="0"/>
@@ -197,7 +197,7 @@
         <xsd:attribute name="mass"      type="xsd:double" use="required"/>
         <xsd:attribute name="name"      type="xsd:string" use="required"/>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCCondition">
         <xsd:choice>
             <xsd:element name="ByEntity">
@@ -419,7 +419,7 @@
         <xsd:attribute name="delay" type="xsd:double" use="required"/>
         <xsd:attribute name="edge"  type="Enum_Condition_edge" use="required"/>
     </xsd:complexType>
-    
+
     <xsd:simpleType name="OSCObjectType">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="pedestrian" />
@@ -427,7 +427,7 @@
             <xsd:enumeration value="miscellaneous" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
     <xsd:complexType name="OSCPrivateAction">
         <xsd:choice>
             <xsd:element name="Longitudinal">
@@ -713,7 +713,7 @@
             </xsd:element>
         </xsd:choice>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCUserDefinedAction">
         <xsd:choice>
             <xsd:element name="Command" type="xsd:string"/>
@@ -729,7 +729,7 @@
             </xsd:element>
         </xsd:choice>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCGlobalAction">
         <xsd:choice>
             <xsd:element name="SetEnvironment">
@@ -868,7 +868,7 @@
             </xsd:element>
         </xsd:choice>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCManeuver">
         <xsd:sequence>
             <xsd:element name="ParameterDeclaration" type="OSCParameterDeclaration" minOccurs="0"/>
@@ -900,7 +900,7 @@
         </xsd:sequence>
         <xsd:attribute name="name" type="xsd:string" use="required"/>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCTrafficDefinition">
         <xsd:all>
             <xsd:element name="VehicleDistribution">
@@ -930,7 +930,7 @@
         </xsd:all>
         <xsd:attribute name="name" type="xsd:string" use="required"/>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCEnvironment">
         <xsd:all>
             <xsd:element name="ParameterDeclaration" type="OSCParameterDeclaration" minOccurs="0"/>
@@ -999,7 +999,7 @@
         </xsd:all>
         <xsd:attribute name="name"  type="xsd:string" use="required"/>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCPedestrianController">
         <xsd:all>
             <xsd:element name="ParameterDeclaration" type="OSCParameterDeclaration" minOccurs="0"/>
@@ -1007,7 +1007,7 @@
         </xsd:all>
         <xsd:attribute name="name" type="xsd:string" use="required"/>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCDriver">
         <xsd:all>
             <xsd:element name="ParameterDeclaration" type="OSCParameterDeclaration" minOccurs="0"/>
@@ -1015,7 +1015,7 @@
         </xsd:all>
         <xsd:attribute name="name" type="xsd:string" use="required"/>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCPersonDescription">
         <xsd:sequence>
             <xsd:element name="Properties" type="OSCProperties"/>
@@ -1026,7 +1026,7 @@
         <xsd:attribute name="age"           type="xsd:double" use="required"/>
         <xsd:attribute name="sex"           type="Enum_sex"   use="required"/>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCRoute">
         <xsd:sequence>
             <xsd:element name="ParameterDeclaration" type="OSCParameterDeclaration" minOccurs="0"/>
@@ -1042,7 +1042,7 @@
         <xsd:attribute name="name"      type="xsd:string" use="required"/>
         <xsd:attribute name="closed"    type="xsd:boolean" use="required"/>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCTrajectory">
         <xsd:sequence>
             <xsd:element name="ParameterDeclaration" type="OSCParameterDeclaration" minOccurs="0"/>
@@ -1089,7 +1089,7 @@
         <xsd:attribute name="closed"    type="xsd:boolean" use="required"/>
         <xsd:attribute name="domain"    type="Enum_domain_time_distance" use="required"/>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCPosition">
         <xsd:choice>
             <xsd:element name="World">
@@ -1207,7 +1207,7 @@
             </xsd:element>
         </xsd:choice>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCBoundingBox">
         <xsd:all>
             <xsd:element name="Center">
@@ -1226,7 +1226,7 @@
             </xsd:element>
         </xsd:all>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCProperties">
         <xsd:sequence>
             <xsd:element name="Property" minOccurs="0" maxOccurs="unbounded">
@@ -1238,19 +1238,19 @@
             <xsd:element name="File" type="OSCFile" minOccurs="0" maxOccurs="unbounded"/>
         </xsd:sequence>
     </xsd:complexType>
-    
+
     <xsd:complexType name="OSCOrientation">
         <xsd:attribute name="type"  type="Enum_Orientation_type" use="optional"/>
         <xsd:attribute name="h"     type="xsd:double" use="optional"/>
         <xsd:attribute name="p"     type="xsd:double" use="optional"/>
         <xsd:attribute name="r"     type="xsd:double" use="optional"/>
     </xsd:complexType>
-    
-    
+
+
     <!-- **************************************************************
     ************************ Enumerations ************************
     ************************************************************** -->
-    
+
     <xsd:simpleType name="Enum_Route_strategy">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="fastest" />
@@ -1259,14 +1259,14 @@
             <xsd:enumeration value="random" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
     <xsd:simpleType name="Enum_sex">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="male" />
             <xsd:enumeration value="female" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
     <xsd:simpleType name="Enum_Precipitation_type">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="dry" />
@@ -1274,7 +1274,7 @@
             <xsd:enumeration value="snow" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
     <xsd:simpleType name="Enum_cloudState">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="skyOff" />
@@ -1284,28 +1284,28 @@
             <xsd:enumeration value="rainy" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
     <xsd:simpleType name="Enum_Orientation_type">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="relative" />
             <xsd:enumeration value="absolute" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
     <xsd:simpleType name="Enum_domain_time_distance">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="time" />
             <xsd:enumeration value="distance" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
     <xsd:simpleType name="Enum_domain_absolute_relative">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="absolute" />
             <xsd:enumeration value="relative" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
     <xsd:simpleType name="Enum_event_priority">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="overwrite" />
@@ -1313,14 +1313,14 @@
             <xsd:enumeration value="skip" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
     <xsd:simpleType name="Enum_Script_execution">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="single" />
             <xsd:enumeration value="continuous" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
     <xsd:simpleType name="Enum_Dynamics_shape">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="linear" />
@@ -1329,21 +1329,21 @@
             <xsd:enumeration value="step" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
     <xsd:simpleType name="Enum_Speed_Target_valueType">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="delta" />
             <xsd:enumeration value="factor" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
     <xsd:simpleType name="Enum_Meeting_Position_mode">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="straight" />
             <xsd:enumeration value="route" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
     <xsd:simpleType name="Enum_Controller_domain">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="longitudinal" />
@@ -1351,14 +1351,14 @@
             <xsd:enumeration value="both" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
     <xsd:simpleType name="Enum_Lateral_purpose">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="position" />
             <xsd:enumeration value="steering" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
     <xsd:simpleType name="Enum_Condition_edge">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="rising" />
@@ -1366,14 +1366,14 @@
             <xsd:enumeration value="any" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
     <xsd:simpleType name="Enum_TriggeringEntities_rule">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="any" />
             <xsd:enumeration value="all" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
     <xsd:simpleType name="Enum_rule">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="greater_than" />
@@ -1381,7 +1381,7 @@
             <xsd:enumeration value="equal_to" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
     <xsd:simpleType name="Enum_RelativeDistance_type">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="longitudinal" />
@@ -1389,7 +1389,7 @@
             <xsd:enumeration value="inertial" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
     <xsd:simpleType name="Enum_Story_Element_type">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="act" />
@@ -1399,7 +1399,7 @@
             <xsd:enumeration value="action" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
     <xsd:simpleType name="Enum_AfterTermination_rule">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="end" />
@@ -1407,7 +1407,7 @@
             <xsd:enumeration value="any" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
     <xsd:simpleType name="Enum_MiscObject_category">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="barrier" />
@@ -1415,7 +1415,7 @@
             <xsd:enumeration value="other" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
     <xsd:simpleType name="Enum_Vehicle_category">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="car" />
@@ -1430,7 +1430,7 @@
             <xsd:enumeration value="tram" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
     <xsd:simpleType name="Enum_Pedestrian_category">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="pedestrian" />
@@ -1438,14 +1438,14 @@
             <xsd:enumeration value="animal" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
     <xsd:simpleType name="Enum_ByCondition_actor">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="triggeringEntity" />
             <xsd:enumeration value="anyEntity" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
     <xsd:simpleType name="Enum_OSC_Parameter_type">
         <xsd:restriction base="xsd:string">
             <xsd:enumeration value="integer" />
@@ -1453,5 +1453,5 @@
             <xsd:enumeration value="string" />
         </xsd:restriction>
     </xsd:simpleType>
-    
+
 </xsd:schema>

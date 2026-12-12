@@ -210,7 +210,7 @@ class SensorInterface(object):
 
         self._sensors_objects[tag] = sensor
 
-        if sensor_type == 'sensor.opendrive_map': 
+        if sensor_type == 'sensor.opendrive_map':
             self._opendrive_tag = tag
 
     def update_sensor(self, tag, data, frame):

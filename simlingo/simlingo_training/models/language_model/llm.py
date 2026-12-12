@@ -106,10 +106,10 @@ class LLM(nn.Module):
         if self.lora:
             from peft import get_peft_model
             from peft import LoraConfig
-            
+
             print('Using PEFT model')
             peft_config = LoraConfig(
-                inference_mode=False, 
+                inference_mode=False,
                 r=self.lora_r,
                 lora_alpha=self.lora_alpha,
                 lora_dropout=self.lora_dropout,
@@ -191,7 +191,7 @@ class LLM(nn.Module):
         attention_mask = None,
         position_ids = None,
     ) -> Tuple[Tensor, int]:
-        
+
         if input_embed_matrix is None:
             if self.embed_tokens is None:
                 raise ValueError(
@@ -216,7 +216,7 @@ class LLM(nn.Module):
         incomplete_seq_mask = torch.ones(input_embeds.size(0), dtype=torch.bool, device=input_embeds.device)
         for i in range(max_new_tokens):
             features, logits = self.forward(
-                embeddings=input_embeds, 
+                embeddings=input_embeds,
                 attention_mask=attention_mask,
                 position_ids=position_ids,
             )
@@ -225,7 +225,7 @@ class LLM(nn.Module):
 
             # sample the next token
             logits = F.linear(last_hidden_state, logit_matrix)
-            
+
             next_token = self.sample_categorical(
                 logits, temperature=temperature, top_k=top_k, top_p=top_p, restrict_tokens=restrict_tokens
             )

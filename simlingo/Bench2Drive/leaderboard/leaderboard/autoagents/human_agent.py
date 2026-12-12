@@ -260,7 +260,7 @@ class KeyboardControl(object):
 
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
-                return 
+                return
             elif event.type == pygame.KEYUP:
                 if event.key == K_q:
                     self._control.gear = 1 if self._control.reverse else -1

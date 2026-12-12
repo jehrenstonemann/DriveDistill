@@ -831,5 +831,5 @@ def crop_array(config, images_i):   # images_i must have dimensions (H,W,C) or (
         return images_i[0:config.cropped_height, side_crop_amount:images_i.shape[1]-side_crop_amount, :]
       else:  # for depth and semantics, there is no channel dimension
         return images_i[0:config.cropped_height, side_crop_amount:images_i.shape[1]-side_crop_amount]
-    else: 
+    else:
       return images_i

@@ -374,23 +374,23 @@ class Data_Driving(BaseDataset):  # pylint: disable=locally-disabled, invalid-na
 if __name__ == "__main__":
     from hydra import compose, initialize
     from simlingo_training.config import TrainConfig
-    
+
     # seed all
     seed = 42
     np.random.seed(seed)
     torch.manual_seed(seed)
     random.seed(seed)
-    
+
 
     initialize(config_path="../config")
     cfg = compose(config_name="config")
-    
+
     cfg.data_module.base_dataset.use_commentary = True
     cfg.data_module.base_dataset.use_qa = True
     cfg.data_module.base_dataset.img_shift_augmentation = False
 
     print('Test Dataset')
-    dataset = Data_Driving(                        
+    dataset = Data_Driving(
                         split="train",
                         bucket_name='all',
                         **cfg.data_module,

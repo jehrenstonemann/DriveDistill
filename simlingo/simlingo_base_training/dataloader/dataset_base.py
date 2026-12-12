@@ -48,7 +48,7 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
 
         self.rgb_folder = 'rgb'
         self.dreamer_folder = 'dreamer'
-        
+
         self.images = []
         self.boxes = []
         self.measurements = []
@@ -65,7 +65,7 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
         fail_reasons = {}
 
         repo_path = get_original_cwd()
-        
+
         augment_exist = False
 
 
@@ -119,14 +119,14 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
 
         route_dirs = glob.glob(f"{repo_path}/" + self.data_path + '/data/simlingo/*/*/*/Town*')
         print(f'Found {len(route_dirs)} routes in {repo_path + self.data_path}')
-        
+
         if not self.use_old_towns:
             route_dirs = [route_dir for route_dir in route_dirs if 'lb1_split' not in route_dir]
             print(f'Found {len(route_dirs)} routes in {repo_path + self.data_path} after filtering out old towns')
         elif self.bucket_name == "old_towns":
             route_dirs = [route_dir for route_dir in route_dirs if 'lb1_split' in route_dir]
             print(f'Found {len(route_dirs)} routes in {repo_path + self.data_path} after filtering out non old towns')
-        
+
 
         random.shuffle(route_dirs)
         split_percentage = 0.99
@@ -143,10 +143,10 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
                 route_dirs = route_dirs[:int(split_percentage * len(route_dirs))]
             elif self.split == "val":
                 route_dirs = route_dirs[int(split_percentage * len(route_dirs)):]
-        
+
         total_routes += len(route_dirs)
         print(f'Use {len(route_dirs)} routes.')
-        
+
         for sub_root in tqdm(route_dirs, file=sys.stdout):
 
             route_dir = sub_root # + '/' + route
@@ -203,7 +203,7 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
                 augment_exist = False
 
                 measurement_file = route_dir + '/measurements' + f'/{(seq + self.hist_len-1):04}.json.gz'
-                
+
                 if self.bucket_name is not None and self.bucket_name != "all":
                     measurement_file_path = Path(measurement_file)
                     if str(measurement_file_path.parent) in run_id_dict:
@@ -264,7 +264,7 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
     def __len__(self):
         """Returns the length of the dataset. """
         return self.images.shape[0]
-    
+
 
     def load_current_and_future_measurements(self, measurements, sample_start):
         loaded_measurements = []
@@ -320,12 +320,12 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
 
         waypoints = [np.array([[1, 0, 0, x], [0, 1, 0, y], [0, 0, 1, 0], [0, 0, 0, 1]]) for x, y in waypoints]
         data['ego_waypoints'] = np.array(waypoints[:-1])
-        
+
         waypoints_org = [np.array([[1, 0, 0, x], [0, 1, 0, y], [0, 0, 1, 0], [0, 0, 0, 1]]) for x, y in waypoints_org]
         data['ego_waypoints_org'] = np.array(waypoints_org[:-1])
 
         return data
-    
+
     def load_route(self, data, current_measurement, aug_translation=0.0, aug_rotation=0.0):
         route = current_measurement['route_original']
         route = self.augment_route(route, y_augmentation=aug_translation, yaw_augmentation=aug_rotation)
@@ -340,17 +340,17 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
             route = np.vstack((route, np.tile(route[-1], (num_missing, 1))))
         else:
             route = np.array(route[:self.num_route_points])
-            
+
         route_adjusted = self.equal_spacing_route(route_adjusted)
         route_adjusted_org = self.equal_spacing_route(route_adjusted_org)
         route = self.equal_spacing_route(route)
-        
+
         data['route'] = route
         data['route_adjusted_org'] = route_adjusted_org
         data['route_adjusted'] = route_adjusted
 
         return data
-    
+
     def load_images(self, data, images, augment_sample=False):
         loaded_images = []
         loaded_images_org_size = []
@@ -371,7 +371,7 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
 
             if self.img_augmentation: # and random.random() <= self.img_augmentation_prob:
                 images_i = self.tfs(image=images_i)
-            
+
             image_org = images_i.copy()
             if self.cut_bottom_quarter or self.img_shift_augmentation:
                 # to remove the bonnet whih is important for the shifted camera augmentation
@@ -380,7 +380,7 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
 
             loaded_images.append(images_i)
             loaded_images_org_size.append(image_org)
-        
+
         processed_image = np.asarray(loaded_images)
         processed_image_org_size = np.asarray(loaded_images_org_size)
 
@@ -397,7 +397,7 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
     def get_navigational_conditioning(self, data, current_measurement, target_point, next_target_point):
         placeholder_values = {}
         target_options = []
-                
+
         tp = [target_point, next_target_point]
         tp = np.array(tp)
         data['map_route'] = tp
@@ -421,7 +421,7 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
                 3: 'go straight at the next intersection',
                 4: 'follow the road',
                 5: 'do a lane change to the left',
-                6: 'do a lane change to the right',        
+                6: 'do a lane change to the right',
             }
             command_template_mappings = {
                 1: [0, 2, 4, 7],
@@ -442,14 +442,14 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
             else:
                 command_str = f'Command: {command} in {dist_to_command} meter{next_command}.'
             target_options.append(command_str)
-            
+
             if self.use_lmdrive_commands:
                 lmdrive_index = random.choice(command_template_mappings[current_measurement["command"]])
                 lmdrive_command = random.choice(self.command_templates[str(lmdrive_index)])
                 lmdrive_command = lmdrive_command.replace('[x]', str(dist_to_command))
                 lm_command = f'Command: {lmdrive_command}.'
                 target_options.append(lm_command)
-        
+
         return target_options, placeholder_values
 
     def equal_spacing_route(self, points):
@@ -465,7 +465,7 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
         interp_points = np.array([np.interp(x, dists, route[:, 0]), np.interp(x, dists, route[:, 1])]).T
 
         return interp_points
-    
+
     def visualise_cameras(
         self,
         batch: DatasetOutput,
@@ -475,7 +475,7 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
         prompt=None,
         answer=None,
     ) -> np.ndarray:
-        
+
         fov = 110
 
         img_front_np = batch.image_ff_org_size #[0, ...]
@@ -490,12 +490,12 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
 
         # all_images = [Image.fromarray((img_front_torch[i].cpu().permute(1, 2, 0).numpy())) for i in range(1)]
         all_draws = [ImageDraw.Draw(image) for image in all_images]
-        
+
         # black image to be concatenated to the bottom of the image
         img_width = all_images[0].size[0]
         text_box = [Image.new("RGB", (img_width, 200), "black") for _ in range(1)]
         text_draw = [ImageDraw.Draw(image) for image in text_box]
-        
+
         W=all_images[0].size[0]
         H=all_images[0].size[1]
         camera_intrinsics = np.asarray(get_camera_intrinsics(W,H,fov))
@@ -512,7 +512,7 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
 
             if language is not None:
                 y_curr = 10
-                
+
                 # write the language to the bottom of the image
                 # all_draws[i].rectangle([0, H-60, W, H], fill=(0, 0, 0, 255))
                 # all_draws[i].text((10, H-40), f"Pred: {language[i]}", fill=(255, 255, 255, 255))
@@ -521,9 +521,9 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
                 text_draw[i].text((10, 30), f"Prompt: {prompt}", fill=(255, 255, 255, 255))
             if answer is not None:
                 text_draw[i].text((10, 50), f"Answer: {answer}", fill=(255, 255, 255, 255))
-                
+
         # concat text box to the bottom of the image
-        
+
         # duplicate all_images len(all_negatives) times, deepcopy!
         if options is not None:
             all_all_images = [None for _ in range(len(options))]
@@ -553,33 +553,33 @@ class BaseDataset(Dataset):  # pylint: disable=locally-disabled, invalid-name
                 if language is not None:
                     draw_black.text((10, 80), f"Alternative Traj: {language}", fill=(255, 255, 255, 255))
                     draw_black.text((10, 100), f"Alternative Traj: {answer}", fill=(255, 255, 255, 255))
-                    
+
                 all_all_images[i] = img
                 all_blacks[i] = img_black
-            
+
         all_images = [Image.fromarray(np.concatenate([np.array(image), np.array(text)], axis=0)) for image, text in zip(all_images, text_box)]
         if options is not None:
             all_images.extend([Image.fromarray(np.concatenate([np.array(image), np.array(text)], axis=0)) for image, text in zip(all_all_images, all_blacks)])
-        
+
         # concat all images
         viz_image_np = np.concatenate([np.array(image) for image in all_images], axis=0)
         viz_image = Image.fromarray(viz_image_np)
-        
+
         # get ucrrent work dir
         current_dir = os.getcwd()
-        
+
         Path("viz_images").mkdir(parents=True, exist_ok=True)
         # save the image
         time = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
         viz_image.save(f"viz_images/{name}_{time}.png")
 
         return viz_image_np
-    
+
 
     def get_indices_speed_angle(self, target_speed, brake):
         target_speeds = [0.0, 4.0, 8.0, 10, 13.88888888, 16, 17.77777777, 20, 24]  # v4 target speeds (0.72*speed limits) plus extra classes for obstacle scenarios and intersecions
 
-        target_speed_bins = [x+0.001 for x in target_speeds[1:]]  
+        target_speed_bins = [x+0.001 for x in target_speeds[1:]]
         target_speed_index = np.digitize(x=target_speed, bins=target_speed_bins)
 
         # Define the first index to be the brake action
@@ -802,24 +802,24 @@ def get_camera_distortion():
 if __name__ == "__main__":
     from hydra import compose, initialize
     from simlingo_training.config import TrainConfig
-    
+
     # set all seeds
     torch.manual_seed(0)
     np.random.seed(0)
     random.seed(0)
-    
-    
+
+
 
     initialize(config_path="../config")
     cfg = compose(config_name="config")
-    
+
     cfg.data_module.base_dataset.use_commentary = False
     cfg.data_module.base_dataset.img_shift_augmentation = True
-    
+
     cfg.data_module.base_dataset.use_safety_flag = True
 
     print('Test Dataset')
-    dataset = Data_Dreamer(                        
+    dataset = Data_Dreamer(
                         split="train",
                         bucket_name='all',
                         **cfg.data_module,

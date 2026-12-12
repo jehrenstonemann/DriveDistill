@@ -66,7 +66,7 @@ class LingoLlavaNextModel(LlavaNextForConditionalGeneration):
             batch_size, num_frames, num_cams, num_patches, num_channels, height, width = pixel_values.shape
             reshaped_pixel_values = pixel_values.reshape(batch_size *num_frames * num_cams * num_patches, num_channels, height, width)
             image_features = self.vision_tower(pixel_values=reshaped_pixel_values, output_hidden_states=True)
-            
+
             selected_image_feature = image_features.hidden_states[vision_feature_layer]
 
             if len(image_features.hidden_states[-1].shape) == 4:
@@ -83,7 +83,7 @@ class LingoLlavaNextModel(LlavaNextForConditionalGeneration):
                 selected_image_feature = selected_image_feature
                 # (BS*num_patches), num_tokens->24x24+1=577, hidden_size=1024
 
-            
+
             image_features = self.multi_modal_projector(selected_image_feature)
 
             image_features = list(image_features.view(batch_size * num_frames * num_cams, num_patches, image_features.shape[-2], image_features.shape[-1]))
@@ -102,7 +102,7 @@ class LingoLlavaNextModel(LlavaNextForConditionalGeneration):
             new_image_features = []
             for image_idx, image_feature in enumerate(image_features):
                 if image_feature.shape[0] > 1:
-                    # image_feature: 
+                    # image_feature:
                     if self.use_global_img:
                         base_image_feature = image_feature[0]
                         image_feature = image_feature[1:]

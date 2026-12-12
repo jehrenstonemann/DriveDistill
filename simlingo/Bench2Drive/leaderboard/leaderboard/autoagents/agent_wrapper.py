@@ -57,7 +57,7 @@ class AgentError(Exception):
     def __init__(self, message):
         super(AgentError, self).__init__(message)
 
-        
+
 class TickRuntimeError(Exception):
     pass
 

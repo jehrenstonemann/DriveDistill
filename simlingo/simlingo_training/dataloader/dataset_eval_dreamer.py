@@ -47,7 +47,7 @@ class Eval_Dreamer(BaseDataset):  # pylint: disable=locally-disabled, invalid-na
             measurements,
             sample_start
             )
-        
+
         data['measurement_path'] = measurement_file_current
 
         if self.use_safety_flag:
@@ -67,7 +67,7 @@ class Eval_Dreamer(BaseDataset):  # pylint: disable=locally-disabled, invalid-na
         ################## load waypoints ####################
         ######################################################
         data = self.load_waypoints(data, loaded_measurements, aug_translation, aug_rotation)
-       
+
         speed_rounded = round(current_measurement['speed'], 1)
         data['speed'] = current_measurement['speed']
 
@@ -89,7 +89,7 @@ class Eval_Dreamer(BaseDataset):  # pylint: disable=locally-disabled, invalid-na
         for key, option in alternative_trajectories.items():
             if 'factor' in key:
                 continue
-            
+
             options.extend(option)
 
         chosen_option = random.choice(options)
@@ -99,12 +99,12 @@ class Eval_Dreamer(BaseDataset):  # pylint: disable=locally-disabled, invalid-na
             chosen_option['route'] = data['route_adjusted_org']
         else:
             chosen_option['route'] = np.array(chosen_option['route'])
-        
+
         if chosen_option['waypoints'] == 'org':
             chosen_option['waypoints'] = data['waypoints_org']
         else:
             chosen_option['waypoints'] = np.array(chosen_option['waypoints'])
-        
+
         chosen_option['dreamer_instruction'] = random.choice(chosen_option['dreamer_instruction'])
 
         dreamer_answer = f"Following the given instruction. Waypoints:"
@@ -116,39 +116,39 @@ class Eval_Dreamer(BaseDataset):  # pylint: disable=locally-disabled, invalid-na
                     dreamer_answer = chosen_option['dreamer_answer_safety']
             else:
                 augment_sample = False
-        
+
 
         ######################################################
         ######## load navigational_conditioning ########
         ######################################################
         target_options, placeholder_values = self.get_navigational_conditioning( data, current_measurement, target_point, next_target_point)
-            
+
         answer = ''
 
         if random.random() < 0.8:
             prompt = f"Current speed: {speed_rounded} m/s. {random.choice(target_options)} {chosen_option['dreamer_instruction']}"
         else:
             prompt = f"Current speed: {speed_rounded} m/s. {chosen_option['dreamer_instruction']}"
-            
+
         waypoints = chosen_option['waypoints']
         waypoints = np.array(waypoints)
-        
+
         waypoints_zero = np.concatenate((np.zeros((1, 2)), waypoints), axis=0)
         waypoints_1d = [np.linalg.norm(waypoints_zero[i+1] - waypoints_zero[i]) for i in range(len(waypoints_zero)-1)]
         waypoints_1d = np.cumsum(waypoints_1d)
         waypoints_1d = [[x, 0] for x in waypoints_1d]
         waypoints_1d = np.array(waypoints_1d).reshape(-1, 2)
-        
+
         path = chosen_option['route']
         answer = dreamer_answer
 
         prompt = prompt.replace('..', '.').replace('  ', ' ').replace('!.', '!').replace('?.', '?')
-                
+
         ######################################################
         ######## load current and past images ########
         ######################################################
         data = self.load_images(data, images, augment_sample=augment_sample)
-        
+
         # overwrite action when safety flag is active and action is not allowed
         if activate_safety is not None:
             if activate_safety:
@@ -183,7 +183,7 @@ class Eval_Dreamer(BaseDataset):  # pylint: disable=locally-disabled, invalid-na
                 ],
             }
         ]
-        
+
         images = [data['rgb']]
 
         eval_infos = {
@@ -211,7 +211,7 @@ class Eval_Dreamer(BaseDataset):  # pylint: disable=locally-disabled, invalid-na
             dataset = 'driving',
             eval_infos = eval_infos,
         )
-        
+
         if VIZ_DATA:
             # front image with path and waypoints and commentary
             self.visualise_cameras(data_new, None, path, waypoints, options, name="dreamer_", prompt=prompt, answer=answer)

@@ -151,7 +151,7 @@ class VehicleOpensDoorTwoWays(BasicScenario):
 
     def _create_behavior(self):
         """
-        Leave space in front, as the TM doesn't detect open doors, and change the opposite frequency 
+        Leave space in front, as the TM doesn't detect open doors, and change the opposite frequency
         so that the ego can pass
         """
         reference_wp = self._parked_wp.get_left_lane()

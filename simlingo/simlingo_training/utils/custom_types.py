@@ -52,7 +52,7 @@ class DrivingInput(NamedTuple):
 
 class DrivingLabel(NamedTuple):
     waypoints: Tensor  # [B, F, 2] 11 future waypoints 0.2s apart
-    path: Tensor 
+    path: Tensor
     answer: LanguageLabel
     image_ff_org: Tensor
     eval_infos: Optional[Dict] = None

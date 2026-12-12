@@ -6,7 +6,7 @@
 # For a copy, see <https://opensource.org/licenses/MIT>.
 
 """
-Scenario in which the ego is about to turn right 
+Scenario in which the ego is about to turn right
 when a vehicle coming from the opposite lane invades the ego's lane, forcing the ego to move right to avoid a possible collision.
 """
 
@@ -47,8 +47,8 @@ def get_value_parameter(config, name, p_type, default):
 
 class InvadingTurn(BasicScenario):
     """
-    This class holds everything required for a scenario in which the ego is about to turn right 
-    when a vehicle coming from the opposite lane invades the ego's lane, 
+    This class holds everything required for a scenario in which the ego is about to turn right
+    when a vehicle coming from the opposite lane invades the ego's lane,
     forcing the ego to move right to avoid a possible collision.
 
     This scenario is expected to take place on a road that has only one lane in each direction.

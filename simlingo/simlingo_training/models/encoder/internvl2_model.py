@@ -130,7 +130,7 @@ class LingoInternVLModel(nn.Module):
         placeholder_values: Optional[List[dict]] = None,
         wp_encoder: Optional[nn.Module] = None,
     ):
-        
+
         if 'tokenizer' in self.processor.__dict__:
             self.tokenizer = self.processor.tokenizer
         else:
@@ -139,7 +139,7 @@ class LingoInternVLModel(nn.Module):
         IMG_CONTEXT_TOKEN = '<IMG_CONTEXT>'
         img_context_token_id = self.tokenizer.convert_tokens_to_ids(IMG_CONTEXT_TOKEN)
         self.img_context_token_id = img_context_token_id
-        
+
         output_attentions = output_attentions if output_attentions is not None else self.model.config.output_attentions
         output_hidden_states = (
             output_hidden_states if output_hidden_states is not None else self.model.config.output_hidden_states
@@ -154,7 +154,7 @@ class LingoInternVLModel(nn.Module):
             # inputs_embeds = language_model.model.get_input_embeddings()(for_inputs_embeds_ids)
             inputs_embeds = adaptor_dict['language_inputs']
             input_ids = adaptor_dict['language__ids']
-            
+
             # 2a replace placeholder
             smallest_added_id = self.tokenizer.additional_special_tokens_ids[0]
             special_ids = torch.tensor(list(set(input_ids[(input_ids >= smallest_added_id)].tolist())), device=input_ids.device)
@@ -198,16 +198,16 @@ class LingoInternVLModel(nn.Module):
             # 2. Merge text and images
             if pixel_values is not None and input_ids.shape[1] != 1 and pixel_values.size(0) > 0:
                 all_pixel_values = [pixel_values]
-                    
+
                 all_image_features = []
-                all_feature_lens = [] 
+                all_feature_lens = []
                 _, N_embed, C_embed = inputs_embeds.shape
-                
+
                 for pixel_values_tmp in all_pixel_values:
                     BS, T, NP, C, H, W = pixel_values_tmp.shape
                     assert T == 1, "Only one frame is supported for now"
                     # for multi-frame support, we need to change the code here
-                    
+
                     pixel_values_tmp = pixel_values_tmp.view(BS, NP, C, H, W)
 
                     if pixel_values_tmp.dim() == 5:
@@ -215,10 +215,10 @@ class LingoInternVLModel(nn.Module):
                     elif pixel_values_tmp.dim() != 4:
                         # otherwise has to be stacked from list of (num_patches, num_channels, height, width)
                         raise ValueError(f"pixel_values of shape {pixel_values_tmp.shape}, expect to be of 4 or 5 dimensions")
-                    
+
                     image_features = self.model.extract_feature(pixel_values_tmp)
                     image_features = image_features.reshape(-1, C_embed)
-                                        
+
                     all_image_features.append(image_features)
 
                 vit_embeds = torch.cat(all_image_features, dim=0)
@@ -239,12 +239,11 @@ class LingoInternVLModel(nn.Module):
             elif pixel_values is not None and input_ids.shape[1] != 1 and pixel_values.size(0) == 0:
                 # there are no images
                 pass
-            
+
             adaptor_dict['language_inputs'] = inputs_embeds
             start_id = adaptor_dict['perm'][:,0]
-            
+
             for b, i in enumerate(start_id):
                 adaptor_dict['inputs'][b][:len(adaptor_dict['language_inputs'][b])-i] = inputs_embeds[b][i:]
-            
+
         return adaptor_dict
-            

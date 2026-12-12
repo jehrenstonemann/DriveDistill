@@ -2009,7 +2009,7 @@ class MinimumSpeedRouteTest(Criterion):
         if self._terminate_on_failure and (self.test_status == "FAILURE"):
             new_status = py_trees.common.Status.FAILURE
 
-        # Check the actor progress through the route 
+        # Check the actor progress through the route
         location = CarlaDataProvider.get_location(self.actor)
         if location is None:
             return new_status
@@ -2063,7 +2063,7 @@ class MinimumSpeedRouteTest(Criterion):
             checkpoint_value = round(self._actor_speed / (self.RATIO * self._mean_speed) * 100, 2)
         else:
             checkpoint_value = 100
-        
+
         self.test_status = "FAILURE"
         self._traffic_event = TrafficEvent(TrafficEventType.MIN_SPEED_INFRACTION, GameTime.get_frame())
         self._traffic_event.set_dict({'percentage': checkpoint_value})

@@ -208,7 +208,7 @@ class VanillaSignalizedTurnEncounterGreenLightLong(VanillaJunctionTurn):
         sequence.add_child(root)
 
         return sequence
-    
+
 class VanillaNonSignalizedTurn(VanillaJunctionTurn):
     """
     Non signalized version of 'JunctionLeftTurn`
@@ -236,7 +236,7 @@ class VanillaNonSignalizedTurn(VanillaJunctionTurn):
         sequence.add_child(root)
 
         return sequence
-    
+
 class VanillaSignalizedTurnEncounterRedLight(VanillaJunctionTurn):
     """
     Signalized version of 'JunctionLeftTurn`
@@ -287,7 +287,7 @@ class VanillaSignalizedTurnEncounterRedLight(VanillaJunctionTurn):
         sequence.add_child(root)
 
         return sequence
-    
+
 class VanillaSignalizedTurnEncounterRedLightLong(VanillaJunctionTurn):
     """
     Signalized version of 'JunctionLeftTurn`
@@ -366,7 +366,7 @@ class VanillaNonSignalizedTurnEncounterStopsign(VanillaJunctionTurn):
         sequence.add_child(root)
 
         return sequence
-    
+
 class VanillaNonSignalizedTurnEncounterStopsignLong(VanillaJunctionTurn):
     """
     Non signalized version of 'JunctionLeftTurn`

@@ -62,7 +62,7 @@ class NpcAgent(AutonomousAgent):
 
     def run_step(self, input_data, timestamp):
         """
-        Execute one step of navigation. 
+        Execute one step of navigation.
         """
         if not self._agent:
 

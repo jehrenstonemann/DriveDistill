@@ -5,13 +5,13 @@ from transformers import AutoModel, LlavaNextProcessor
 
 class ResnetEncoderModel(nn.Module):
     def __init__(self,
-        variant: str, 
+        variant: str,
         embed_dim: int,
         freeze: bool,
         downsample_feature_grid_factor: int = 2,
         use_global_img = False,
     ):
-    
+
         super().__init__()
         self.num_cameras = 1
         self.num_frames = 1
@@ -26,7 +26,7 @@ class ResnetEncoderModel(nn.Module):
         self.temporal_encoding = nn.Parameter(0.02 * torch.randn(1, self.num_frames, 1, 1, embed_dim))
         self.camera_encoding = nn.Parameter(0.02 * torch.randn(1, 1, self.num_cameras, 1, embed_dim))
         # self.positional_encoding = nn.Parameter(torch.zeros(1, 1, 1, tokens_per_frame, embed_dim)).to("cuda:0")
-        
+
         # freeze the paramaeters -> no gradient updates
         if freeze:
             for p in self.parameters():

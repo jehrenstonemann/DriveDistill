@@ -109,7 +109,7 @@ class CARLA_Data(Dataset):
                 box = []
                 measurement = []
                 measurement_file = route_dir + '/measurements' + f'/{(seq + self.hist_len):04}.json.gz'
-                
+
                 # Loads the current (and past) frames (if seq_len > 1)
                 skip = False
                 for idx in range(self.hist_len):
@@ -280,7 +280,7 @@ class CARLA_Data(Dataset):
                     if not is_affecting_in_bb:
                         is_affecting_in_box = False
                         break
-                    
+
                 if not is_affecting_in_box:
                     data['buckets'].append('vehicle_dissapears')
                     remove_sample = True
@@ -327,7 +327,7 @@ class CARLA_Data(Dataset):
                 if accel < acc:
                     data['buckets'].append(f'acceleration_{acc}')
                     break
-            
+
 
             leading_object = current_measurement['speed_reduced_by_obj_type']
             if leading_object is not None and current_measurement['speed_reduced_by_obj_distance'] < 30:
@@ -398,13 +398,13 @@ class CARLA_Data(Dataset):
         #     if current_measurement['noise_type'] is None and current_measurement['steps_till_next_begin_of_noise'] > 70 and current_measurement['steps_till_next_begin_of_noise'] != 100:
         #         # we don't want to use the data while adding noise but only afterwards
         #         data['buckets'].append('recovery_data_small')
-        
+
         # elif current_measurement['noise_level'] == 2:
         #     if current_measurement['noise_type'] is not None:
         #         data['buckets'].append('recovery_data_large')
 
         return data
-        
+
 
     def get_waypoints(self, measurements, y_augmentation=0.0, yaw_augmentation=0.0):
         """transform waypoints to be origin at ego_matrix"""
@@ -458,7 +458,7 @@ class DataModule(LightningDataModule):
         self.bucket_path = bucket_path
 
     def setup(self, stage=None):
-       
+
         self.train_dataset = CARLA_Data(
             self.batch_size,
             self.num_workers,
@@ -476,7 +476,7 @@ class DataModule(LightningDataModule):
             bucket_path=self.bucket_path,
         )
 
-        
+
 
     def predict_dataloader(self):
         return DataLoader(
@@ -550,7 +550,7 @@ def main():
         buckets_paths[b] = list(set(buckets_paths[b]))
         buckets_stats[b] = len(buckets_paths[b])
 
-    
+
 
 
     print(f'Processed {idx} batches')
@@ -595,7 +595,7 @@ def main():
     loss_weights = dict(sorted(loss_weights.items()))
     # get list
     loss_weights = list(loss_weights.values())
-    
+
     # sort speeds_hist by occurence, highest first
     speeds_hist = dict(sorted(speeds_hist.items(), key=lambda item: item[1], reverse=True))
 

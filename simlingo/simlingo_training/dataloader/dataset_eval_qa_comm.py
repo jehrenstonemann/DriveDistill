@@ -41,7 +41,7 @@ class Data_Eval(BaseDataset):  # pylint: disable=locally-disabled, invalid-name
             measurements,
             sample_start
             )
-        
+
         data['measurement_path'] = measurement_file_current
 
         # Determine whether the augmented camera or the normal camera is used.
@@ -59,7 +59,7 @@ class Data_Eval(BaseDataset):  # pylint: disable=locally-disabled, invalid-name
         ################## load waypoints ####################
         ######################################################
         data = self.load_waypoints(data, loaded_measurements, aug_translation, aug_rotation)
-       
+
         speed_rounded = round(current_measurement['speed'], 1)
         data['speed'] = current_measurement['speed']
 
@@ -115,7 +115,7 @@ class Data_Eval(BaseDataset):  # pylint: disable=locally-disabled, invalid-name
 
                 commentary = commentary.replace('..', '.')
                 commentary = commentary.replace('in in', 'in')
-        
+
         qa_exists = False
         qa_chosen = None
         if self.use_qa:
@@ -184,7 +184,7 @@ class Data_Eval(BaseDataset):  # pylint: disable=locally-disabled, invalid-name
                             if object_type in answer:
                                 answer = answer.replace(object_type, '<OBJECT>')
                                 a_objects.append(object_type)
-                        
+
                         q_location = ''
                         a_location = ''
                         for location in locations:
@@ -194,12 +194,12 @@ class Data_Eval(BaseDataset):  # pylint: disable=locally-disabled, invalid-name
                             if location in answer:
                                 answer = answer.replace(location, '<LOCATION>')
                                 a_location = location
-                            
+
                         q_distance = re.search(r'in (\d+) m', question)
                         question = re.sub(r'in \d+ m', 'in <DISTANCE>', question)
                         a_distance = re.search(r'in (\d+) m', answer)
                         answer = re.sub(r'in \d+ m', 'in <DISTANCE>', answer)
-                        
+
                         if qa_question == question and qa_answer == answer:
                             qa_question = question_org
                             qa_answer = answer_org
@@ -209,19 +209,19 @@ class Data_Eval(BaseDataset):  # pylint: disable=locally-disabled, invalid-name
         ######## load navigational_conditioning ########
         ######################################################
         target_options, placeholder_values = self.get_navigational_conditioning( data, current_measurement, target_point, next_target_point)
-            
+
         answer = ''
 
         if self.use_commentary:
             prompt = f"Current speed: {speed_rounded} m/s. {random.choice(target_options)} What should the ego do next?"
             answer = f"{commentary} Waypoints:"
-            
+
         elif self.use_qa and qa_exists:
             prompt = f"Current speed: {speed_rounded} m/s. {random.choice(target_options)} Q: {qa_question}"
             answer = f"A: {qa_answer}"
         else:
             raise ValueError(f"Neither commentary nor qa exists. {commentary_exists}, {qa_exists}")
-            
+
         answer = answer.replace('..', '.')
         prompt = prompt.replace('..', '.')
 
@@ -229,7 +229,7 @@ class Data_Eval(BaseDataset):  # pylint: disable=locally-disabled, invalid-name
         ######## load current and past images ########
         ######################################################
         data = self.load_images(data, images, augment_sample=augment_sample)
-        
+
 
         conversation_answer = [
             {
@@ -254,7 +254,7 @@ class Data_Eval(BaseDataset):  # pylint: disable=locally-disabled, invalid-name
                 ],
             }
         ]
-        
+
         images = [data['rgb']]
 
         data_new = DatasetOutput(
@@ -272,5 +272,5 @@ class Data_Eval(BaseDataset):  # pylint: disable=locally-disabled, invalid-name
             dataset = 'driving',
             qa_templates = qa_chosen,
         )
-        
+
         return data_new

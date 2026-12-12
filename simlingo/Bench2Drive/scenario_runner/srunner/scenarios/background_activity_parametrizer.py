@@ -86,4 +86,3 @@ class BackgroundActivityParametrizer(BasicScenario):
         Remove all actors and traffic lights upon deletion
         """
         self.remove_all_actors()
-

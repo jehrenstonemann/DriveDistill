@@ -77,11 +77,11 @@ class DrivingModel(pl.LightningModule):
         self.all_losses = {}
 
         driving = DrivingAdaptor(
-            self.language_model.hidden_size, 
+            self.language_model.hidden_size,
             speed_wps_mode=speed_wps_mode,
             predict_route_as_wps=predict_route_as_wps
         )
-        
+
         self.adaptors = AdaptorList(
             driving=driving,
         )
@@ -141,9 +141,9 @@ class DrivingModel(pl.LightningModule):
         return self.speed_wps, self.route
 
 
-    def forward_model(self, 
-                      driving_input: DrivingInput, 
-                      adaptor_embeds: Tensor, 
+    def forward_model(self,
+                      driving_input: DrivingInput,
+                      adaptor_embeds: Tensor,
                       driving_labels: DrivingLabel = None,
                       vis_emb=None
                     #   language_embeds: Tensor = None
@@ -168,7 +168,7 @@ class DrivingModel(pl.LightningModule):
             [outputs.size(1) - adaptor_embeds.size(1), adaptor_embeds.size(1)], dim=1
         )
         return adaptor_outputs
-    
+
     def get_fixed_input_embeds(self, driving_input: DrivingInput,vision_embeds=None):
         img = driving_input.camera_images #[:, 0, :, :, :] # only use the front camera
         map_route = driving_input.map_route
@@ -176,7 +176,7 @@ class DrivingModel(pl.LightningModule):
         if vision_embeds is None:
             vision_embeds, _ = self.vision_model.forward(img, image_sizes=driving_input.image_sizes)
             vision_embeds = self.language_projection(vision_embeds)
-            
+
         attention_mask = None
 
         # n_frames, n_tokens, channels = sizes

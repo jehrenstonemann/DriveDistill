@@ -32,7 +32,7 @@ def get_image_point(loc, K, w2c):
     # normalize
     point_img[0] /= point_img[2]
     point_img[1] /= point_img[2]
-    
+
     return point_img[0:2], depth
 
 def point_in_canvas_wh(pos):
@@ -195,7 +195,7 @@ def build_skeleton(ped, sk_links):
 
         # some bone names aren't matched
         if bone_transform_1 is not None and bone_transform_2 is not None:
-            lines_3d.append([(bone_transform_1.world.location.x, bone_transform_1.world.location.y, bone_transform_1.world.location.z), 
+            lines_3d.append([(bone_transform_1.world.location.x, bone_transform_1.world.location.y, bone_transform_1.world.location.z),
                              (bone_transform_2.world.location.x, bone_transform_2.world.location.y, bone_transform_2.world.location.z)]
                             )
     return lines_3d
