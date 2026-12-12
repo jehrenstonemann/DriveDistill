@@ -1,0 +1,4 @@
+defaults:
+  - train_base              # structured config registered by simlingo_training.config
+  - model/language_model: llm
+  - experiment: custom_drive_only
