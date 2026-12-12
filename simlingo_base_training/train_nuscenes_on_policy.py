@@ -22,7 +22,7 @@ def compose_config(env):
     from simlingo_base_training.config import TrainConfig  # noqa: F401
     with hydra.initialize_config_dir(config_dir=str(Path(env["REPO_ROOT"]) / "simlingo_base_training/config"), version_base="1.1"):
         return hydra.compose(config_name="config", overrides=[
-            "experiment=nuscenes_language", f"output_root={env['OUTPUT_ROOT']}",
+            "experiment=nuscenes_language_on_policy", f"output_root={env['OUTPUT_ROOT']}",
         ])
 
 
@@ -54,9 +54,8 @@ def run_rounds(cfg, root, bootstrap, total_epochs, refresh_epochs, env, run=subp
     atomic_json(settings_path, settings)
     repo = Path(env["REPO_ROOT"])
     student = sys.executable
-    runtime = Path(env["RUNTIME_ROOT"])
-    teacher = env.get("TEACHER_PYTHON", str(runtime / "conda_env/omnidrive/bin/python"))
-    teacher_repo = env.get("OMNIDRIVE_REPO", "/projects/bgpb/zhua/Depth-Alignment-AV/OmniDrive")
+    teacher = env["TEACHER_PYTHON"]
+    teacher_repo = env["OMNIDRIVE_REPO"]
     completed = 0
     round_index = 0
     started = time.monotonic()
@@ -116,7 +115,7 @@ def run_rounds(cfg, root, bootstrap, total_epochs, refresh_epochs, env, run=subp
             phase(rollout, env, round_dir / f"rollout_{split}.done.json")
             args = [teacher, "-m", "simlingo_base_training.cache_omnidrive_language_logits",
                     "--omnidrive-repo", teacher_repo, "--checkpoint",
-                    env.get("TEACHER_CHECKPOINT", str(runtime / "model_assets/omnidrive/iter_10548.pth")),
+                    env["TEACHER_CHECKPOINT"],
                     "--data-root", env["NUSCENES_ROOT"], "--manifest",
                     str(Path(env["NUSCENES_MANIFEST_DIR"]) / f"{split}.jsonl"),
                     "--language-root", env["OMNIDRIVE_VQA_ROOT"],
@@ -130,10 +129,12 @@ def run_rounds(cfg, root, bootstrap, total_epochs, refresh_epochs, env, run=subp
             phase(args + ["--check-only"], teacher_env, round_dir / f"check_{split}.done.json")
         train_env = dict(env, NUSCENES_LANGUAGE_TEACHER_CACHE=str(cache),
                          NUSCENES_LANGUAGE_INIT_CKPT=str(source))
-        command = [student, str(repo / "simlingo_base_training/train_nuscenes_language.py"),
-                   "experiment=nuscenes_language", f"hydra.run.dir={round_dir / 'training'}",
+        command = [student, "-m", "simlingo_base_training.train_nuscenes_language",
+                   "experiment=nuscenes_language_on_policy", f"hydra.run.dir={round_dir / 'training'}",
                    f"output_root={env.get('OUTPUT_ROOT', root.parent.parent)}",
                    f"max_epochs={epochs}", f"wandb_name={root.name}_round_{round_index:03d}",
+                   f"model.language_kl_total_epochs={total_epochs}",
+                   f"model.language_kl_completed_epochs={completed}",
                    f"model.language_kl_weight={env.get('LANGUAGE_KL_WEIGHT', '0.1')}",
                    f"model.language_ce_weight={env.get('LANGUAGE_CE_WEIGHT', '1.0')}",
                    f"model.language_kl_warmup_fraction={env.get('LANGUAGE_KL_WARMUP_FRACTION', '0.1')}",
@@ -168,6 +169,17 @@ def run_rounds(cfg, root, bootstrap, total_epochs, refresh_epochs, env, run=subp
 
 def main():
     env = dict(os.environ)
+    repo = Path(__file__).resolve().parents[1]
+    env.setdefault("REPO_ROOT", str(repo))
+    env.setdefault("OUTPUT_ROOT", str(repo))
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(repo), env.get("PYTHONPATH")]))
+    required = ("TEACHER_PYTHON", "OMNIDRIVE_REPO", "TEACHER_CHECKPOINT",
+                "NUSCENES_ROOT", "NUSCENES_MANIFEST_DIR", "OMNIDRIVE_VQA_ROOT",
+                "NUSCENES_LANGUAGE_TOKENIZER", "NUSCENES_STAGE1_CKPT",
+                "OMNIDRIVE_TEACHER_CACHE", "ON_POLICY_INIT_CKPT")
+    missing = [name for name in required if not env.get(name)]
+    if missing:
+        raise ValueError("Set required environment variables: " + ", ".join(missing))
     cfg = compose_config(env)
     epochs = int(env.get("ON_POLICY_EPOCHS", cfg.on_policy_epochs))
     if env.get("SMOKE_TEST") == "1":

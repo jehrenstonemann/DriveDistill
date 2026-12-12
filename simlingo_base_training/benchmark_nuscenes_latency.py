@@ -11,6 +11,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
+MEASURE_FLOPS = False
+
 
 def timed(callable_):
     torch.cuda.synchronize()
@@ -80,6 +82,8 @@ def peak_vram_mb(callable_):
 
 
 def profiler_flops(callable_):
+    if not MEASURE_FLOPS:
+        return {"measured": False}
     # PyTorch reports FLOPs for the operators it knows how to count (primarily
     # matrix multiplications and convolutions). Keep this explicitly labelled as
     # an estimate because custom CUDA operators are not included.
@@ -190,6 +194,7 @@ def student(args):
         full_flops = profiler_flops(full)
     return {
         "model": "student",
+        "parameter_dtypes": sorted({str(p.dtype) for p in net.parameters()}),
         "input": "one current six-camera frame with two-frame feature cache",
         "parameters": student_parameter_summary(net),
         "trajectory_only": {
@@ -224,6 +229,9 @@ def teacher(args):
         args.omnidrive_repo, args.teacher_config, args.checkpoint,
         device=args.device, max_new_tokens=args.max_new_tokens, do_sample=False,
     )
+    # Benchmark driving explanations, not numeric trajectory text generation.
+    model._planning_input_ids = lambda location: model._prompt_input_ids(
+        location, "What should be your next action and why?")
 
     def core():
         model.reset_memory()
@@ -263,6 +271,7 @@ def teacher(args):
     full_flops = profiler_flops(full)
     return {
         "model": "teacher",
+        "parameter_dtypes": sorted({str(p.dtype) for p in model.model.parameters()}),
         "input": "one current six-camera frame with temporal memory reset",
         "parameters": parameter_summary(model.model),
         "perception_only": {
@@ -292,7 +301,7 @@ def main():
     parser.add_argument("--checkpoint", required=True)
     parser.add_argument("--config")
     parser.add_argument("--teacher-config", default="projects/configs/OmniDrive/mask_eva_lane_det_vlm.py")
-    parser.add_argument("--omnidrive-repo", default="/projects/bgpb/zhua/Depth-Alignment-AV/OmniDrive")
+    parser.add_argument("--omnidrive-repo", default=None)
     parser.add_argument("--data-root", required=True)
     parser.add_argument("--manifest", required=True)
     parser.add_argument("--token", required=True)
@@ -301,8 +310,18 @@ def main():
     parser.add_argument("--repeats", type=int, default=10)
     parser.add_argument("--max-new-tokens", type=int, default=192)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--measure-flops", action="store_true")
     args = parser.parse_args()
+    if args.mode == "teacher" and not args.omnidrive_repo:
+        parser.error("--omnidrive-repo is required in teacher mode")
+    global MEASURE_FLOPS
+    MEASURE_FLOPS = args.measure_flops
     result = student(args) if args.mode == "student" else teacher(args)
+    result["benchmark"] = dict(gpu=torch.cuda.get_device_name(args.device),
+                               torch_version=torch.__version__, checkpoint=args.checkpoint,
+                               token=args.token, warmup=args.warmup, repeats=args.repeats,
+                               max_new_tokens=args.max_new_tokens, do_sample=False,
+                               batch_size=1, timed_scope="GPU-resident inputs; excludes image loading")
     Path(args.output).write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(json.dumps(result, indent=2))
 

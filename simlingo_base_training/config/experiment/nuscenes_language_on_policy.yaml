@@ -1,0 +1,15 @@
+# @package _global_
+# Refresh student prefixes and teacher labels once per epoch.
+defaults:
+  - nuscenes_language
+  - _self_
+
+model:
+  language_ce_weight: 1.0
+  language_kl_weight: 0.1
+  language_kl_temperature: 1.0
+  language_kl_warmup_fraction: 0.1
+
+max_epochs: 2
+on_policy_epochs: 2
+name: omnidrive_nuscenes_language_on_policy

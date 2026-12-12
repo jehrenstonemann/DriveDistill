@@ -17,7 +17,7 @@ data_module:
   language_data_root: ${oc.env:OMNIDRIVE_VQA_ROOT}
   language_tokenizer_path: ${oc.env:NUSCENES_LANGUAGE_TOKENIZER}
   language_teacher_cache_dir: ${oc.env:NUSCENES_LANGUAGE_TEACHER_CACHE,null}
-  language_teacher_cache_required: false
+  language_teacher_cache_required: true
   language_max_length: 192
   language_required: true
   max_samples: 0
@@ -50,7 +50,7 @@ model:
   language_ce_weight: 1.0
   language_kl_weight: 0.1
   language_kl_temperature: 1.0
-  language_kl_warmup_fraction: 0.1
+  language_kl_warmup_fraction: 0.0
   future_waypoints: 6
   carrier_hidden_size: 256
   carrier_layers: 2
@@ -63,7 +63,7 @@ model:
   depth_bins: 64
 
 max_epochs: 12
-on_policy_epochs: 3
+on_policy_epochs: 2
 seed: 42
 gpus: 1
 strategy: auto
@@ -74,7 +74,7 @@ limit_train_batches: 1.0
 limit_val_batches: 1.0
 name: omnidrive_nuscenes_language
 enable_wandb: true
-wandb_project: simlingo_base
+wandb_project: drivedistill
 
 hydra:
   job:

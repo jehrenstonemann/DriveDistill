@@ -9,7 +9,7 @@ data_module:
   data_root: ${oc.env:NUSCENES_ROOT}
   manifest_dir: ${oc.env:NUSCENES_MANIFEST_DIR}
   teacher_cache_dir: ${oc.env:OMNIDRIVE_TEACHER_CACHE}
-  teacher_cache_required: false
+  teacher_cache_required: true
   require_full_future: true
   student_image_size: [224, 224]
   history_frames: 3
@@ -44,10 +44,11 @@ model:
   planner_feedforward: 2048
   depth_bins: 64
   gt_trajectory_weight: 1.0
-  teacher_trajectory_weight: 0.0
-  carrier_weight: 0.0
-  state_weight: 0.0
-  vision_weight: 0.0
+  teacher_trajectory_weight: 1.0
+  carrier_weight: 1.0
+  state_weight: 1.0
+  vision_weight: 1.0
+  strict_teacher_targets: true
   waypoint_ramp_fraction: 0.05
 
 max_epochs: 30
@@ -61,7 +62,7 @@ limit_train_batches: 1.0
 limit_val_batches: 1.0
 name: omnidrive_nuscenes_distill
 enable_wandb: true
-wandb_project: simlingo_base
+wandb_project: drivedistill
 
 hydra:
   job:

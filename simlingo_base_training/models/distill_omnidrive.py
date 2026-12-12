@@ -573,8 +573,8 @@ class OmniDriveDistillModel(pl.LightningModule):
         teacher_trajectory_weight: float = 1.0,
         carrier_weight: float = 1.0,
         state_weight: float = 1.0,
-        vision_weight: float = 0.0,
-        strict_teacher_targets: bool = False,
+        vision_weight: float = 1.0,
+        strict_teacher_targets: bool = True,
         waypoint_ramp_fraction: float = 0.05,
         student_ckpt: str = "",
         **student_kwargs: Any,
@@ -749,9 +749,11 @@ class NuScenesLanguageModel(pl.LightningModule):
         betas: Tuple[float, float] = (0.9, 0.999),
         warmup_fraction: float = 0.05,
         language_ce_weight: float = 1.0,
-        language_kl_weight: float = 0.0,
+        language_kl_weight: float = 0.1,
         language_kl_temperature: float = 1.0,
         language_kl_warmup_fraction: float = 0.1,
+        language_kl_total_epochs: int = 0,
+        language_kl_completed_epochs: int = 0,
         **student_kwargs: Any,
     ):
         super().__init__()
@@ -776,12 +778,25 @@ class NuScenesLanguageModel(pl.LightningModule):
         self.language_kl_weight = float(language_kl_weight)
         self.language_kl_temperature = float(language_kl_temperature)
         self.language_kl_warmup_fraction = float(language_kl_warmup_fraction)
+        self.language_kl_total_epochs = int(language_kl_total_epochs)
+        self.language_kl_completed_epochs = int(language_kl_completed_epochs)
         if not 0 <= self.language_kl_warmup_fraction <= 1:
             raise ValueError("language_kl_warmup_fraction must be in [0,1]")
         if self.language_kl_temperature != 1.0:
             raise ValueError(
                 "sparse residual-bucket KL currently requires language_kl_temperature=1.0"
             )
+
+    @staticmethod
+    def kl_warmup_scale(step, round_steps, round_epochs, total_epochs, completed_epochs, fraction):
+        """Ramp once across the language phase, including refreshed rounds."""
+        if not fraction or not round_steps:
+            return 1.0
+        steps_per_epoch = round_steps / max(1, round_epochs)
+        phase_steps = steps_per_epoch * (total_epochs or round_epochs)
+        ramp_steps = max(1, int(phase_steps * fraction))
+        phase_step = steps_per_epoch * completed_epochs + step + 1
+        return min(1.0, phase_step / ramp_steps)
 
     @staticmethod
     def _sparse_kl(
@@ -893,8 +908,11 @@ class NuScenesLanguageModel(pl.LightningModule):
         trainer = getattr(self, "_trainer", None)
         total_steps = int(getattr(trainer, "estimated_stepping_batches", 0) or 0)
         if stage == "train" and total_steps and self.language_kl_warmup_fraction:
-            ramp_steps = max(1, int(total_steps * self.language_kl_warmup_fraction))
-            kl_weight *= min(1.0, (self.global_step + 1) / ramp_steps)
+            kl_weight *= self.kl_warmup_scale(
+                self.global_step, total_steps, int(trainer.max_epochs),
+                self.language_kl_total_epochs, self.language_kl_completed_epochs,
+                self.language_kl_warmup_fraction,
+            )
         loss = self.language_ce_weight * ce_loss + kl_weight * kl_loss
         batch_size = logits.size(0)
         self.log(f"{stage}/language_loss", loss, prog_bar=True, batch_size=batch_size, sync_dist=True)
