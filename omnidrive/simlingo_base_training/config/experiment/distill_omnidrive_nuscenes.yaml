@@ -1,0 +1,71 @@
+# @package _global_
+# nuScenes-only RT-VLA distillation from offline OmniDrive caches.
+
+defaults:
+  - /model: distill_omnidrive
+
+data_module:
+  _target_: simlingo_base_training.nuscenes.dataset.NuScenesDataModule
+  data_root: ${oc.env:NUSCENES_ROOT}
+  manifest_dir: ${oc.env:NUSCENES_MANIFEST_DIR}
+  teacher_cache_dir: ${oc.env:OMNIDRIVE_TEACHER_CACHE}
+  teacher_cache_required: true
+  require_full_future: true
+  student_image_size: [224, 224]
+  history_frames: 3
+  batch_size: 8
+  num_workers: 8
+  predict_split: val
+
+model:
+  student_ckpt: ""
+  teacher_seed_path: ${oc.env:OMNIDRIVE_TEACHER_CACHE}/teacher_carrier_seeds.pt
+  allow_random_seeds: false
+  vision_model:
+    _target_: simlingo_base_training.models.encoder.custom_encoder.CustomTimmEncoderModel
+    variant: eva02_base_patch14_448
+    embed_dim: 256
+    freeze: false
+    target_h: 6
+    target_w: 6
+    num_cameras: 6
+    num_frames: 3
+    use_global_img: false
+  lr: 3.0e-5
+  vision_lr: 3.0e-5
+  future_waypoints: 6
+  carrier_hidden_size: 256
+  carrier_layers: 2
+  carrier_heads: 8
+  carrier_feedforward: 1024
+  planner_hidden_size: 512
+  planner_layers: 4
+  planner_heads: 8
+  planner_feedforward: 2048
+  depth_bins: 64
+  gt_trajectory_weight: 1.0
+  teacher_trajectory_weight: 1.0
+  carrier_weight: 1.0
+  state_weight: 1.0
+  vision_weight: 1.0
+  strict_teacher_targets: true
+  waypoint_ramp_fraction: 0.05
+
+max_epochs: 30
+seed: 42
+gpus: 1
+strategy: auto
+precision: 16-mixed
+val_every_n_epochs: 1
+checkpoint_every_n_epochs: 1
+limit_train_batches: 1.0
+limit_val_batches: 1.0
+name: omnidrive_nuscenes_distill
+enable_wandb: true
+wandb_project: drivedistill
+
+hydra:
+  job:
+    chdir: true
+  run:
+    dir: ${output_root}/outputs/${wandb_name}_${name}

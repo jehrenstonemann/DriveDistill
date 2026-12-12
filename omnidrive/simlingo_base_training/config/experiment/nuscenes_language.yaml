@@ -1,0 +1,83 @@
+# @package _global_
+defaults:
+  - /model: nuscenes_language
+
+data_module:
+  _target_: simlingo_base_training.nuscenes.dataset.NuScenesDataModule
+  data_root: ${oc.env:NUSCENES_ROOT}
+  manifest_dir: ${oc.env:NUSCENES_MANIFEST_DIR}
+  teacher_cache_dir: null
+  teacher_cache_required: false
+  require_full_future: true
+  student_image_size: [224, 224]
+  history_frames: 3
+  batch_size: 8
+  num_workers: 8
+  predict_split: val
+  language_data_root: ${oc.env:OMNIDRIVE_VQA_ROOT}
+  language_tokenizer_path: ${oc.env:NUSCENES_LANGUAGE_TOKENIZER}
+  language_teacher_cache_dir: ${oc.env:NUSCENES_LANGUAGE_TEACHER_CACHE,null}
+  language_teacher_cache_required: true
+  language_max_length: 192
+  language_required: true
+  max_samples: 0
+
+model:
+  stage1_ckpt: ${oc.env:NUSCENES_STAGE1_CKPT}
+  teacher_seed_path: ${oc.env:OMNIDRIVE_TEACHER_CACHE}/teacher_carrier_seeds.pt
+  allow_random_seeds: false
+  vision_model:
+    _target_: simlingo_base_training.models.encoder.custom_encoder.CustomTimmEncoderModel
+    variant: eva02_base_patch14_448
+    embed_dim: 256
+    freeze: false
+    target_h: 6
+    target_w: 6
+    num_cameras: 6
+    num_frames: 3
+    use_global_img: false
+  # Must match OmniDrive's LLaMA tokenizer exactly.
+  language_vocab_size: 32000
+  language_hidden_size: 512
+  language_layers: 6
+  language_heads: 8
+  language_feedforward: 2048
+  language_scene_queries: 32
+  language_max_length: 192
+  lr: 3.0e-4
+  weight_decay: 0.01
+  warmup_fraction: 0.05
+  language_ce_weight: 1.0
+  language_kl_weight: 0.1
+  language_kl_temperature: 1.0
+  language_kl_warmup_fraction: 0.0
+  future_waypoints: 6
+  carrier_hidden_size: 256
+  carrier_layers: 2
+  carrier_heads: 8
+  carrier_feedforward: 1024
+  planner_hidden_size: 512
+  planner_layers: 4
+  planner_heads: 8
+  planner_feedforward: 2048
+  depth_bins: 64
+
+max_epochs: 12
+on_policy_epochs: 2
+seed: 42
+gpus: 1
+strategy: auto
+precision: bf16-mixed
+val_every_n_epochs: 1
+checkpoint_every_n_epochs: 1
+limit_train_batches: 1.0
+limit_val_batches: 1.0
+name: omnidrive_nuscenes_language
+enable_wandb: true
+wandb_project: drivedistill
+
+hydra:
+  job:
+    chdir: true
+  run:
+    dir: ${output_root}/outputs/${wandb_name}_${name}
