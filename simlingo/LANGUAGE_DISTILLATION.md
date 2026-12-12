@@ -24,6 +24,6 @@ set `gpus=1 strategy=auto` for a single-device run and adjust batch size for mem
 To continue language weights without replacing the frozen driver, set
 `model.stage2_ckpt=/path/to/language/checkpoints/last.ckpt`. Preserve the resolved
 Hydra configuration with the resulting checkpoint. At deployment set
-`SIMLINGO_LANGUAGE_CKPT` use `SIMLINGO_LANGUAGE_ATTENTION` (`sdpa` or `eager`) and
+`SIMLINGO_LANGUAGE_CKPT`; use `SIMLINGO_LANGUAGE_ATTENTION` (`sdpa` or `eager`) and
 `SIMLINGO_LANGUAGE_MAX_NEW_TOKENS` to configure inference.
 The regression tests verify that commentary does not change driving predictions.

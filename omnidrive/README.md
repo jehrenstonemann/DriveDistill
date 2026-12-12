@@ -65,8 +65,8 @@ Offline language training runs **12 epochs**, with CE **1.0** and KL **0.1**.
 On-policy language training runs **2 epochs**, with CE **1.0** and KL **0.1**;
 student prefixes and teacher logits are refreshed between epochs. T=1 and the
 cache retains top-64 teacher tokens plus residual probability mass. Only the
-on-policy KL coefficient ramps over the first 10% of the full on-policy phase; refreshing prefixes does not
-restart the ramp.
+on-policy KL coefficient ramps over the first 10% of the full on-policy phase; refreshing prefixes does
+not restart the ramp.
 The driving policy stays frozen throughout language training. OmniDrive has no
 on-policy action stage in this open-loop nuScenes implementation.
 
@@ -80,12 +80,14 @@ name (`TRAIN_RUN_NAME`) for changed settings. Training commands accept
 Preserve each checkpoint's resolved `.hydra/config.yaml`:
 
 ```bash
+export NUSCENES_STAGE1_CKPT=/path/to/driving-run/checkpoints/last.ckpt
 python -m simlingo_base_training.predict_nuscenes \
   --config /path/to/driving-run/.hydra/config.yaml \
-  --checkpoint "$NUSCENES_STAGE1_CKPT" --output /path/to/predictions.jsonl
+  --checkpoint "$NUSCENES_STAGE1_CKPT" --output /path/to/predictions.json
 python -m simlingo_base_training.eval_nuscenes \
-  --predictions /path/to/predictions.jsonl --data-root "$NUSCENES_ROOT" \
-  --manifest "$NUSCENES_MANIFEST_DIR/val.jsonl" --output /path/to/metrics.json
+  --predictions /path/to/predictions.json --data-root "$NUSCENES_ROOT" \
+  --manifest "$NUSCENES_MANIFEST_DIR/val.jsonl" --require-complete \
+  --output /path/to/metrics.json
 python -m simlingo_base_training.eval_nuscenes_language \
   --config /path/to/language-run/.hydra/config.yaml \
   --checkpoint /path/to/language-run/checkpoints/last.ckpt \
