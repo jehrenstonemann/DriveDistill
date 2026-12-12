@@ -23,7 +23,9 @@ machine-specific FlashAttention and Triton Git links are not required.
 Data and weights are supplied separately. Obtain the SimLingo dataset, its bucket
 metadata, the original teacher checkpoint and its Hugging Face model assets
 following the upstream project. Preserve the checkpoint's configuration beside
-its weights. No datasets, checkpoints or evaluation outputs are bundled here.
+its weights. No datasets, checkpoints or evaluation outputs are bundled here. Only the
+driving/commentary prompt templates are retained; upstream DriveLM QA augmentation
+corpora are not used by the release presets and are supplied separately if needed.
 
 ## Training
 
