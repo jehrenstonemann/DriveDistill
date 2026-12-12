@@ -1,15 +1,15 @@
 {
-    "0": 
+    "0":
         [
-            "Proceed ahead and make a left turn.", 
-            "Just up ahead,take a left.", 
+            "Proceed ahead and make a left turn.",
+            "Just up ahead,take a left.",
             "Left ahead.",
             "Hang a left up front.",
             "Prepare to turn left up ahead.",
             "Your next action is a left turn, just ahead.",
             "Up ahead, just take a left.",
             "A left turn is required up ahead."],
-    "1": 
+    "1":
         [
             "Proceed ahead and make a right turn.",
             "Just up ahead, take a right.",
@@ -20,7 +20,7 @@
             "Up ahead, just take a right.",
             "A right turn is required up ahead."
         ],
-    "2": 
+    "2":
         [
             "After [x] meters, execute a left turn.",
             "After [x] meters, take a left.",
@@ -30,8 +30,8 @@
             "Continue for [x] meters, then turn left.",
             "Go [x] meters, then just take a left.",
             "After [x] meters, a left turn is required."
-        ], 
-    "3": 
+        ],
+    "3":
         [
             "After [x] meters, execute a right turn.",
             "After [x] meters, take a right.",
@@ -42,7 +42,7 @@
             "Go [x] meters, then just take a right.",
             "After [x] meters, a right turn is required."
         ],
-    "4": 
+    "4":
         [
             "Please execute a left turn at the forthcoming intersection.",
             "You're going to be turning left at the next junction, alright?",
@@ -52,8 +52,8 @@
             "When you reach the next intersection, you will need to steer your vehicle to the left.",
             "Next intersection, just swing a left.",
             "You must turn left at the next intersection."
-        ], 
-    "5": 
+        ],
+    "5":
         [
             "Please execute a right turn at the upcoming intersection.",
             "At the next junction, you'll want to turn right, please.",

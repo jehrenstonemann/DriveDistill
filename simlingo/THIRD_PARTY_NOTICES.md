@@ -15,3 +15,6 @@ other upstream authors.
 
 Teacher checkpoints, datasets and pretrained model assets retain their upstream
 licenses and access conditions; they are not distributed in this repository.
+
+This work was made using the SimLingo dataset, provided by Wayve Technologies Ltd
+under licence terms available at https://github.com/RenzKa/simlingo.
