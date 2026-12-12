@@ -52,7 +52,7 @@ class Llama(nn.Module):
         self.model = LlamaModel(configuration)
         # Public tokenizer to avoid gated `meta-llama/*` authentication requirements.
         self.tokenizer = AutoTokenizer.from_pretrained("hf-internal-testing/llama-tokenizer")
-        self.model.embed_tokens = None 
+        self.model.embed_tokens = None
         # self.model.base_model.embed_tokens = None
         if self.tokenizer.pad_token is None:
             self.tokenizer.pad_token = self.tokenizer.eos_token
@@ -62,9 +62,9 @@ class Llama(nn.Module):
             from peft import LoraConfig, TaskType
 
             peft_config = LoraConfig(
-                inference_mode=False, 
-                r=16, 
-                lora_alpha=32, 
+                inference_mode=False,
+                r=16,
+                lora_alpha=32,
                 lora_dropout=0.1,
                 target_modules="all-linear"
             )

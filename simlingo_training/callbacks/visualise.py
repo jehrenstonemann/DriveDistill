@@ -24,10 +24,10 @@ def get_1d_wps(wps):
     # cumsum to get the distance from the start
     waypoints_1d = np.cumsum(waypoints_1d)
     waypoints_1d = [[x, 0] for x in waypoints_1d]
-    
+
     # prepend 0,0
     waypoints_1d = [[0, 0]] + waypoints_1d
-    
+
     return np.array(waypoints_1d).reshape(-1, 2)
 
 def once_per_step(function: Callable[[Callback, Trainer, LightningModule, Any, Any, int], None]) -> Callable:
@@ -103,7 +103,7 @@ class VisualiseCallback(Callback):
             self._visualise_training_examples(batch, speed_wps, trainer, pl_module, 'val_waypoints')
             self._visualise_training_examples(batch, route, trainer, pl_module, 'val_route')
             # visualise_cameras(batch, pl_module, trainer, language, route, speed_wps, name='val_imgs')
-            
+
             print("visualised_val_example")
             # _LOGGER.info("visualised_training_example")
         except Exception as e:  # pylint: disable=broad-except
@@ -136,7 +136,7 @@ class VisualiseCallback(Callback):
         self._visualise_training_examples(batch, speed_wps, trainer, pl_module, 'waypoints', language_pred=language)
         self._visualise_training_examples(batch, route, trainer, pl_module, 'route', language_pred=language)
         # visualise_cameras(batch, pl_module, trainer, language, route, speed_wps, name='imgs')
-    
+
         print("visualised_training_example")
         if hasattr(pl_module, "clear_cache"):
             print("clearing_cache")
@@ -185,7 +185,7 @@ def visualise_waypoints(batch: DrivingExample, waypoints, route=False, language_
         gt_waypoints = batch.driving_label.path[:, :n, :].cpu().numpy()
     else:
         gt_waypoints = batch.driving_label.waypoints[:, :n].cpu().numpy()
-    
+
     org_wps = []
     if len(batch.driving_input.prompt.placeholder_values) > 0:
         for b in batch.driving_input.prompt.placeholder_values:
@@ -211,12 +211,12 @@ def visualise_waypoints(batch: DrivingExample, waypoints, route=False, language_
         if batch.driving_label.answer is not None:
             language = batch.driving_label.answer.language_string[i]
 
-            wrapped_text = textwrap.fill(language, width=80) 
+            wrapped_text = textwrap.fill(language, width=80)
             wrapped_pred_text = textwrap.fill(language_pred[i], width=80) if language_pred is not None else ""
 
             lines_wrap = len(textwrap.wrap(wrapped_text, width=80))
             lines_wrap_pred = len(textwrap.wrap(wrapped_pred_text, width=80))
-        
+
             white_draw.text((10, y_curr), f'{i} GT: {wrapped_text}', fill="black", font=ImageFont.truetype(f"{repo_root}/simlingo_training/arial.ttf", 20))
             y_curr += 20*lines_wrap
             white_draw.text((10, y_curr), f'{i} Pred: {wrapped_pred_text}', fill="black", font=ImageFont.truetype(f"{repo_root}/simlingo_training/arial.ttf", 20))
@@ -232,7 +232,7 @@ def visualise_waypoints(batch: DrivingExample, waypoints, route=False, language_
         if len(org_wps) > 0:
             ax.scatter(org_wps[i][:, 1], org_wps[i][:, 0], marker="o", c="r")
             ax.plot(org_wps[i][:, 1], org_wps[i][:, 0], c="r")
-            
+
         ax.set_title(f"waypoints {i}")
         ax.grid()
         ax.set_aspect("equal", adjustable="box")

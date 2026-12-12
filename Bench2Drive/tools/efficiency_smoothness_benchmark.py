@@ -53,7 +53,7 @@ def seg_compute_comfort_metric(acceleration,
         res = compute_comfort_metric( acceleration, angular_velocity, forward_vector, right_vector, location, rotation)
         return 1. if res else 0.
     seg_data = chunk_arrays([acceleration, angular_velocity, forward_vector, right_vector, location, rotation], per_step)
-    
+
     res = []
     for index in range(len(seg_data[0])):
         if len(seg_data[0][index]) < per_step:
@@ -77,53 +77,53 @@ def compute_comfort_metric(
     window_size = min(window_size, len(acceleration))
     if not (poly_order < window_size):
         raise ValueError(f"{poly_order} < {window_size} does not hold!")
-    
+
     _2d_acceleration = np.array([[v[0], v[1]] for v in acceleration])
     _2d_forward_vector = np.array([[vec[0], vec[1]] for vec in forward_vector])
     _2d_right_vector = np.array([[vec[0], vec[1]] for vec in right_vector])
     _z_angular_rate = np.array([a[2] for a in angular_velocity])
     _z_yaw_rate = _phase_unwrap(_z_angular_rate)
-    
+
     lon_acc = np.einsum('ij,ij->i', _2d_acceleration, _2d_forward_vector)
     lat_acc = np.einsum('ij,ij->i', _2d_acceleration, _2d_right_vector)
     magnitude_acc = np.hypot(_2d_acceleration[:, 0], _2d_acceleration[:, 1])
-    
+
     _z_yaw_acc = savgol_filter(
         _z_yaw_rate,
         polyorder=poly_order,
         window_length=window_size,
         axis=-1,
     )
-    
+
     _z_yaw_rate = savgol_filter(
         _z_yaw_rate,
         polyorder=poly_order,
         window_length=window_size,
         axis=-1,
     )
-    
+
     lon_acc = savgol_filter(
         lon_acc,
         polyorder=poly_order,
         window_length=window_size,
         axis=-1,
     )
-    
+
     lat_acc = savgol_filter(
         lat_acc,
         polyorder=poly_order,
         window_length=window_size,
         axis=-1,
     )
-    
+
     magnitude_acc = savgol_filter(
         magnitude_acc,
         polyorder=poly_order,
         window_length=window_size,
         axis=-1,
     )
-    
-    dx = time_interval 
+
+    dx = time_interval
     magnitude_jerk = savgol_filter(
         magnitude_acc,
         polyorder=poly_order,
@@ -132,7 +132,7 @@ def compute_comfort_metric(
         delta=dx,
         axis=-1,
     )
-    
+
     lon_jerk = savgol_filter(
         lon_acc,
         polyorder=poly_order,
@@ -141,7 +141,7 @@ def compute_comfort_metric(
         delta=dx,
         axis=-1,
     )
-    
+
     res = np.array([
         _within_bound(
         lon_acc, min_bound=min_lon_accel, max_bound=max_lon_accel
@@ -164,7 +164,7 @@ def compute_comfort_metric(
     ])
     res = bool(np.all(res))
     return res
-    
+
 def _approximate_derivatives(
     y,
     x,

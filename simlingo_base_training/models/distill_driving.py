@@ -404,7 +404,7 @@ class DistillDrivingModel(pl.LightningModule):
         B, T, N_patches, C, H, W = pixel_values.shape
         flat = pixel_values.view(B * T * N_patches, C, H, W)
         return self.teacher.vision_model.image_encoder.model.extract_feature(flat)
-        
+
 
     # ------------------------------------------------------------------ #
     # Main loss computation

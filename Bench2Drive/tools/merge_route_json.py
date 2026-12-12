@@ -50,6 +50,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('-f', '--folder', help='old foo help', default='eval_results/Bench2Drive/reproCVPTsimlingo_2025_05_02_04_08_01_simlingo_withaugmentation_seed2/bench2drive/1/res')
     args = parser.parse_args()
-    
+
     if os.path.isdir(args.folder):
         merge_route_json(args.folder)

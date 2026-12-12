@@ -30,7 +30,7 @@ def clahe(rgb_image, clip_limit=2.0, tile_grid_size=(8, 8)):
     details in the images.
     """
     clahe = cv2.createCLAHE(clipLimit=clip_limit, tileGridSize=tile_grid_size)
-    
+
 
     img_yuv = cv2.cvtColor(rgb_image, cv2.COLOR_BGR2YUV)
     img_yuv[:,:,0] = clahe.apply(img_yuv[:,:,0])
@@ -49,7 +49,7 @@ if __name__ == "__main__":
         'database/expertv3_3/3_scenario_per_route_40_routes_per_file_all_scenarioss/routes_training/random_weather_seed_111/data/seed_111/0_route0_route2_05_02_13_07_44_05_02_13_07_45/rgb_0/0013.jpg',
     ]
 
-    
+
     for idx, image in enumerate(images):
 
         # read rgb image

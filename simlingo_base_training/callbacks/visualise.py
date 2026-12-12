@@ -92,7 +92,7 @@ class VisualiseCallback(Callback):
             self._visualise_training_examples(batch, route, trainer, pl_module, 'route')
 
             # visualise_cameras(batch, pl_module, trainer, route, speed_wps)
-            
+
             print("visualised_training_example")
             # _LOGGER.info("visualised_training_example")
         except Exception as e:  # pylint: disable=broad-except

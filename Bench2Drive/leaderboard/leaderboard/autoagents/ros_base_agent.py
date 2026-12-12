@@ -30,7 +30,7 @@ class ROSLogger(object):
 
     def __init__(self, name):
         self.name = name
-    
+
         self.logger = logging.getLogger(self.name)
         self.logger.setLevel(logging.INFO)
 
@@ -52,7 +52,7 @@ class ROSLogger(object):
 
     def fileno(self):
         return self.handler.stream.fileno()
-    
+
     def destroy(self):
         self.logger.removeHandler(self.handler)
 

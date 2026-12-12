@@ -137,7 +137,7 @@ def configure_params_groups(model: nn.Module, param_groups: Sequence[ParamGroup]
 
 
 def normalize_imagenet(x):
-    """ 
+    """
     Normalize input images according to ImageNet standards.
     Args:
         x (tensor): input images

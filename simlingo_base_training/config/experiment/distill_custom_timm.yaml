@@ -22,7 +22,7 @@ data_module:
   batch_size: 6
   num_workers: 5
   use_global_img: False
-  train_partitions: 
+  train_partitions:
     all: 0.082
     acceleration_negative_5: 0.03
     acceleration_negative_1: 0.03

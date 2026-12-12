@@ -30,13 +30,13 @@ def get_assistant_loss_mask(user_starts, assistant_starts, prompt_tokenized_ids)
     # assistant_start_end = []
     seq_length = prompt_tokenized_ids.shape[1]
     loss_mask = torch.zeros(prompt_tokenized_ids.shape, dtype=torch.bool) # loss is calculated where this mask is True
-    
+
     for batch_id, (user_list, assistant_list) in enumerate(zip(user_starts, assistant_starts)):
         # batch_pairs = []
         # assume we start with user always:
         assert user_list[0] < assistant_list[0], "First user start should be before first assistant start"
         assert len(user_list) == len(assistant_list), "Number of user and assistant starts should be the same"
-        
+
         for i, start in enumerate(assistant_list):
             # End is the start of the next user sequence OR the last index if it's the final sequence
             end = user_list[i + 1] - 1 if i < len(user_list) - 1 else seq_length - 1  # updated variable name to seq_length
@@ -68,7 +68,7 @@ def get_chat_tokens(tokenizer, prompts: List[str], user_start_token_str: str, as
     # Get all matches
     match_indices_user = torch.nonzero(matches_user, as_tuple=True)
     match_indices_assistant = torch.nonzero(matches_assistant, as_tuple=True)
-    
+
     # tuple(batch id), tuple(start index) -> dict key: batch id, value: list of start indices
     position_user_start_indices = [[] for _ in range(len(match_indices_user[0]))]
     position_assistant_start_indices = [[] for _ in range(len(match_indices_assistant[0]))]
@@ -96,7 +96,7 @@ def get_custom_chat_template(conversations: List[Dict], tokenizer, encoder_varia
     # for full conversation, question only
     # https://huggingface.co/docs/transformers/main/en/chat_templating#can-i-use-chat-templates-in-training
     # this adds special tokens and bring it in the right format for the pretrained LLM
-        
+
     # taken from:
     # https://github.com/OpenGVLab/InternVL/blob/9d3a709b16874e73ffdd38b9cf53296fae4589b9/internvl_chat/internvl/train/constants.py#L7
     # https://github.com/OpenGVLab/InternVL/blob/9d3a709b16874e73ffdd38b9cf53296fae4589b9/internvl_chat/internvl/model/internvl_chat/modeling_internvl_chat.py#L294
@@ -112,7 +112,7 @@ def get_custom_chat_template(conversations: List[Dict], tokenizer, encoder_varia
     if not os.path.exists(model_path):
         from huggingface_hub import snapshot_download
         snapshot_download(repo_id=encoder_variant, local_dir=cache_dir)
-        
+
     #import from file from model_path
     spec = importlib.util.spec_from_file_location('get_conv_template', model_path)
     conv_module = importlib.util.module_from_spec(spec)
@@ -140,7 +140,7 @@ def get_custom_chat_template(conversations: List[Dict], tokenizer, encoder_varia
                 template_conv.append_message(template_conv.roles[0], content_str)
             else:
                 raise ValueError(f"Role {conv_part['role']} not supported")
-        
+
         assert conv[0]['role'] == 'user', "First turn should be user as this should be the question."
         content_str_user = conv[0]['content'][0]['text']
         if IMG_TOKEN not in content_str_user:
@@ -177,12 +177,12 @@ def get_custom_chat_template(conversations: List[Dict], tokenizer, encoder_varia
 
 
 def preprocess_image_batch(
-        images_batch_list, 
-        input_size=448, 
-        use_global_img=False, 
+        images_batch_list,
+        input_size=448,
+        use_global_img=False,
         max_num_grid=2
     ):
-    
+
     transform = build_transform(input_size=input_size)
     images_processed_tmp = []
     images_sizes_tmp = []
@@ -195,9 +195,9 @@ def preprocess_image_batch(
         pixel_values = torch.stack(pixel_values)
         images_processed_tmp.append(pixel_values)
         images_sizes_tmp.append([image.size[1], image.size[0]])
-    
+
     images_processed = {
-        'pixel_values': torch.stack(images_processed_tmp), 
+        'pixel_values': torch.stack(images_processed_tmp),
         'image_sizes': torch.tensor(images_sizes_tmp)
         }
     return images_processed

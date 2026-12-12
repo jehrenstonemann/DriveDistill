@@ -232,7 +232,7 @@ class HighwayExit(BasicScenario):
     This scenario is similar to CrossActorFlow
     It will remove the BackgroundActivity from the lane where ActorFlow starts.
     Then vehicles (cars) will start driving from start_actor_flow location to end_actor_flow location
-    in a relatively high speed, forcing the ego to accelerate to cut in the actor flow 
+    in a relatively high speed, forcing the ego to accelerate to cut in the actor flow
     then exit from the highway.
     This scenario works when Background Activity is running in route mode. And there should be no junctions in front of the ego.
     """
@@ -417,7 +417,7 @@ class MergerIntoSlowTraffic(BasicScenario):
 
 class MergerIntoSlowTrafficV2(MergerIntoSlowTraffic):
     """
-    Variation of MergerIntoSlowTraffic 
+    Variation of MergerIntoSlowTraffic
     """
 
     def _create_behavior(self):
@@ -667,7 +667,7 @@ class InterurbanAdvancedActorFlow(BasicScenario):
         return exit_wp
 
     def _initialize_actors(self, config):
-        
+
         self._source_wp_1 = self._map.get_waypoint(self._start_actor_flow_1)
         self._sink_wp_1 = self._map.get_waypoint(self._end_actor_flow_1)
 

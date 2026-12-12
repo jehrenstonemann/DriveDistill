@@ -212,7 +212,7 @@ class LeaderboardEvaluator(object):
         print(cmd1, self.server.returncode, flush=True)
         atexit.register(os.killpg, self.server.pid, signal.SIGKILL)
         time.sleep(60)
-            
+
         attempts = 0
         num_max_restarts = 20
         while attempts < num_max_restarts:
@@ -418,7 +418,7 @@ class LeaderboardEvaluator(object):
                 record_path = os.path.join(route_save_dir, "carla_recording.log")
                 self.client.start_recorder(record_path)
                 recording_started = True
-            
+
             self.manager.load_scenario(self.route_scenario, self.agent_instance, config.index, config.repetition_index)
             self.manager.tick_count = 0
             self.manager.set_route_save_dir(route_save_dir)
@@ -433,10 +433,10 @@ class LeaderboardEvaluator(object):
 
         except KeyboardInterrupt:
             return True
-        
+
         except TickRuntimeError:
             entry_status, crash_message = "Started", "TickRuntime"
-        
+
         except Exception:
             print("\n\033[91mError during the simulation:", flush=True)
             print(f"\n{traceback.format_exc()}\033[0m", flush=True)
@@ -514,7 +514,7 @@ class LeaderboardEvaluator(object):
             print("\033[1m> Registering the global statistics\033[0m", flush=True)
             self.statistics_manager.compute_global_statistics()
             self.statistics_manager.validate_and_write_statistics(self.sensors_initialized, crashed)
-        
+
         if crashed:
             cmd2 = "ps -ef | grep '-graphicsadapter="+ str(args.gpu_rank) + "' | grep -v grep | awk '{print $2}' | xargs -r kill -9"
             server = subprocess.Popen(cmd2, shell=True, preexec_fn=os.setsid)

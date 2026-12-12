@@ -32,10 +32,10 @@ class DataModule(LightningDataModule):
             setattr(self, key, value)
 
         self.cfg = cfg
-       
+
         if self.encoder_variant is None or 'resnet' in self.encoder_variant or self.encoder == 'custom_timm':
             self.processor = None
-        
+
         elif self.encoder_variant is not None:
             self.processor = LlavaNextProcessor.from_pretrained(self.encoder_variant)
 

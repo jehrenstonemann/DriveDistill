@@ -41,7 +41,7 @@ class CARLA_Data(BaseDataset):  # pylint: disable=locally-disabled, invalid-name
             measurements,
             sample_start
             )
-        
+
         data['measurement_path'] = measurement_file_current
 
         # Determine whether the augmented camera or the normal camera is used.
@@ -63,7 +63,7 @@ class CARLA_Data(BaseDataset):  # pylint: disable=locally-disabled, invalid-name
         ################## load waypoints ####################
         ######################################################
         data = self.load_waypoints(data, loaded_measurements, aug_translation, aug_rotation)
-       
+
         data['speed'] = current_measurement['speed']
 
         data = self.load_route(data, current_measurement, aug_translation, aug_rotation)
@@ -72,7 +72,7 @@ class CARLA_Data(BaseDataset):  # pylint: disable=locally-disabled, invalid-name
         target_point = self.augment_target_point(target_point, y_augmentation=aug_translation, yaw_augmentation=aug_rotation)
         next_target_point = np.array(current_measurement['target_point_next'])
         next_target_point = self.augment_target_point(next_target_point, y_augmentation=aug_translation, yaw_augmentation=aug_rotation)
-        
+
         data['target_point'] = target_point
         data['next_target_point'] = next_target_point
         ######################################################

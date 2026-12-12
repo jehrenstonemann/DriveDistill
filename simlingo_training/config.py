@@ -63,12 +63,12 @@ class DatasetBaseConfig:
     pred_len: int = 11 # including the current time step
     hist_len: int = 1 # including the current time step
     hist_len_commentary: int = 5 # including the current time step
-    
+
     img_augmentation: bool = True
     img_augmentation_prob: float = 0.5
     img_shift_augmentation: bool = True
     img_shift_augmentation_prob: float = 0.5
-    
+
     use_safety_flag: bool = False
 
     on_policy_base_weight: float = 1.0
@@ -78,7 +78,7 @@ class DatasetBaseConfig:
     on_policy_stopped_weight: float = 1.0
     on_policy_additive_corrections: bool = False
     on_policy_mistake_min_recovery_error: float = 0.0
-    
+
     num_route_points: int = 20
 
     route_as: str = 'target_point_command' # target_point_command, target_point, command
@@ -88,17 +88,17 @@ class DatasetBaseConfig:
 class DrivingDatasetConfig:
     # base: DatasetBaseConfig = field(default_factory=DatasetBaseConfig)
     _target_: str = "simlingo_training.dataloader.dataset_driving.Data_Driving"
-    
+
 @dataclass
 class DreamerDatasetConfig:
     # base: DatasetBaseConfig = field(default_factory=DatasetBaseConfig)
     _target_: str = "simlingo_training.dataloader.dataset_dreamer.Data_Dreamer"
-    
+
 @dataclass
 class QADatasetConfig:
     # base: DatasetBaseConfig = field(default_factory=DatasetBaseConfig)
     _target_: str = "simlingo_training.dataloader.dataset_eval_qa_comm.Data_Eval"
-    
+
 @dataclass
 class InstEvalDatasetConfig:
     # base: DatasetBaseConfig = field(default_factory=DatasetBaseConfig)
@@ -106,9 +106,9 @@ class InstEvalDatasetConfig:
 
 @dataclass
 class DrivingDataModuleConfig:
-    
+
     base_dataset: DatasetBaseConfig
-    
+
     driving_dataset:Optional[ DrivingDatasetConfig] = field(default_factory=DrivingDatasetConfig)
     dreamer_dataset: Optional[DreamerDatasetConfig] = field(default_factory=DreamerDatasetConfig)
     qa_dataset: Optional[QADatasetConfig] = field(default_factory=QADatasetConfig)
@@ -116,11 +116,11 @@ class DrivingDataModuleConfig:
 
     batch_size: int = 16
     num_workers: int = 10
-    
+
     train_partitions: Optional[Dict[str, float]] = None
     train_partitions_dreamer: Optional[Dict[str, float]] = None
     use_global_img: bool = False
-    
+
     _target_: str = "simlingo_training.dataloader.datamodule.DataModule"
 
 
@@ -148,7 +148,7 @@ class TrainConfig:
         # wandb_name: Optional[str] = f"debug"
         name: Optional[str] = 'test'
         wandb_name: Optional[str] = f"{time.strftime('%Y_%m_%d_%H_%M_%S')}"
-    
+
     # max_steps: int = 100_000
     max_epochs: int = 20
     precision: str = "16-mixed"
