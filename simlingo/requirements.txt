@@ -1,0 +1,30 @@
+# Python 3.10; install into an isolated environment. CUDA 12.1 PyTorch wheels.
+--extra-index-url https://download.pytorch.org/whl/cu121
+torch==2.2.0
+torchvision==0.17.0
+numpy==1.23.5
+pytorch-lightning==2.4.0
+hydra-core==1.3.2
+omegaconf==2.3.0
+transformers==4.46.3
+timm==0.9.16
+peft==0.13.2
+accelerate==1.0.1
+deepspeed==0.16.2
+opencv-python==4.6.0.66
+Pillow==10.2.0
+scipy==1.10.1
+matplotlib==3.7.5
+imgaug==0.4.0
+ujson==5.9.0
+tqdm==4.66.1
+line-profiler==4.1.2
+wandb==0.16.6
+huggingface-hub>=0.23.2,<1.0
+safetensors
+sentencepiece
+protobuf
+h5py
+filterpy==1.4.5
+shapely==1.8.5.post1
+einops

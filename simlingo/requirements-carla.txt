@@ -1,0 +1,17 @@
+-r requirements.txt
+carla==0.9.15
+py-trees==0.8.3
+networkx==2.8.8
+pygame
+lxml
+dictor
+requests
+tabulate
+pexpect
+transforms3d
+psutil
+xmlschema==1.0.18
+ephem
+simple-watchdog-timer
+webcolors==1.13
+rdp

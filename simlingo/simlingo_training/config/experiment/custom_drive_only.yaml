@@ -1,0 +1,59 @@
+# @package _global_
+# Drive-only training with CustomTimmEncoderModel + Llama backbone.
+# Uses simlingo_training's own DataModule with processor=None (raw image mode).
+#
+# Run from the repo root:
+#   python simlingo_training/train_custom.py
+
+defaults:
+  - /data_module: carla_no_buckets
+  - /data_module/base_dataset: dataset
+
+model:
+  _target_: simlingo_training.models.driving_custom.DrivingModelCustom
+  lr: 1e-4
+  vision_lr: 1e-4
+  weight_decay: 0.1
+  pct_start: 0.05
+  predict_route_as_wps: True
+  speed_wps_mode: "2d"
+  speed_as_input: True
+
+  language_model:
+    _target_: simlingo_training.models.language_model.custom_llm.Llama
+    variant: tiny    # see CONFIGS dict in custom_llm.py: tiny≈50M, x-small≈235M, small≈369M
+    lora: False
+
+  vision_model:
+    _target_: simlingo_training.models.encoder.custom_encoder.CustomTimmEncoderModel
+    variant: "timm:vit_base_patch16_224"
+    embed_dim: 512
+    freeze: False
+    target_h: 12
+    target_w: 24
+
+data_module:
+  # encoder_variant is forwarded to the DataModule; 'timm:' prefix triggers
+  # raw-image mode (no VLM preprocessing, processor=None).
+  batch_size: 16
+  num_workers: 8
+  base_dataset:
+    data_path: my_dataset               # ← set your actual data path
+    bucket_path: my_dataset_buckets     # ← set your actual bucket path
+    pred_len: 11
+    cut_bottom_quarter: False
+    hist_len: 1
+    route_as: target_point
+    use_old_towns: True
+    use_town13: True
+
+max_epochs: 30
+seed: 42
+gpus: 1
+val_every_n_epochs: 2
+name: custom_drive_only_seed_42
+wandb_project: simlingo_custom
+
+hydra:
+  run:
+    dir: outputs/${wandb_name}_${name}

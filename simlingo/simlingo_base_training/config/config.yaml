@@ -1,0 +1,3 @@
+defaults:
+  - train_base
+  - experiment: distill_custom_timm

@@ -1,0 +1,3 @@
+nuscenes-devkit==1.1.11
+pyquaternion>=0.9.9
+shapely>=1.8
