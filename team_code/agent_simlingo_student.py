@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import inspect
 import os
 import pathlib
 import time
@@ -45,7 +46,7 @@ except ImportError:
     get_fp32_state_dict_from_zero_checkpoint = None
 
 
-DEBUG = os.environ.get("SIMLINGO_DEBUG", "1").lower() in {"1", "true", "yes"}
+DEBUG = os.environ.get("SIMLINGO_DEBUG", "0").lower() in {"1", "true", "yes"}
 HD_VIZ = os.environ.get("SIMLINGO_HD_VIZ", "0").lower() in {"1", "true", "yes"}
 USE_UKF = True
 
@@ -92,7 +93,7 @@ def _strip_module_prefix(state: dict) -> dict:
 def _load_student_state_dict(ckpt_path: str) -> dict:
     """ckpt_path 可为 ZeRO 目录、或目录内的 pytorch_model.pt、或直接指向 .pt 文件。"""
     ckpt_path = os.path.abspath(ckpt_path)
-    if os.path.isfile(ckpt_path) and ckpt_path.endswith(".pt"):
+    if os.path.isfile(ckpt_path):
         raw = torch.load(ckpt_path, map_location="cpu")
         state = raw["state_dict"] if isinstance(raw, dict) and "state_dict" in raw else raw
     else:
@@ -120,18 +121,14 @@ def _load_student_state_dict(ckpt_path: str) -> dict:
 
 
 def _build_student_driving_model(cfg: OmegaConf, device: torch.device):
-    mc = OmegaConf.create(OmegaConf.to_container(cfg.model, resolve=True))
+    mc = OmegaConf.create(OmegaConf.to_container(cfg.model, resolve=False))
     with open_dict(mc):
         mc._target_ = "simlingo_base_training.models.driving.DrivingModel"
-        for k in (
-            "teacher_ckpt",
-            "distill_gt_w",
-            "distill_vision_w",
-            "distill_query_w",
-            "distill_waypoint_w",
-        ):
-            if k in mc:
-                del mc[k]
+        from simlingo_base_training.models.driving import DrivingModel
+        allowed = set(inspect.signature(DrivingModel.__init__).parameters)
+        for key in list(mc):
+            if key != "_target_" and key not in allowed:
+                del mc[key]
     default_dtype = torch.get_default_dtype()
     torch.set_default_dtype(torch.bfloat16)
     model = hydra.utils.instantiate(mc, _recursive_=True).to(device)

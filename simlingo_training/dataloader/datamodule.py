@@ -210,6 +210,12 @@ class DataModule(LightningDataModule):
                 else:
                     num_samples_all = [datasets[bucket].__len__() // sample_weights[i] for i, bucket in enumerate(bucket_list)]
                     num_samples = int(min(num_samples_all))# * num_datasets
+                    train_num_samples_override = getattr(self, 'train_num_samples_override', None)
+                    if train_num_samples_override is not None:
+                        train_num_samples_override = int(train_num_samples_override)
+                        if train_num_samples_override < 1:
+                            raise ValueError('train_num_samples_override must be positive')
+                        num_samples = train_num_samples_override
                     self.sampler_train = torch.utils.data.WeightedRandomSampler(
                         weights=weights_train,
                         num_samples=num_samples,

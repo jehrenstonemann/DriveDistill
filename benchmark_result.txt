@@ -1,119 +1,0 @@
-[2026-03-19 17:56:12,088] [INFO] [real_accelerator.py:222:get_accelerator] Setting ds_accelerator to cuda (auto detect)
-Warning: The cache directory for DeepSpeed Triton autotune, /u/xhuang10/.triton/autotune, appears to be on an NFS system. While this is generally acceptable, if you experience slowdowns or hanging when DeepSpeed exits, it is recommended to set the TRITON_CACHE_DIR environment variable to a non-NFS path.
-/u/xhuang10/.conda/envs/simlingo/lib/python3.8/site-packages/hydra/_internal/hydra.py:119: UserWarning: Future Hydra versions will no longer change working directory at job runtime by default.
-See https://hydra.cc/docs/1.2/upgrades/1.1_to_1.2/changes_to_job_working_dir/ for more information.
-  ret = run_job(
-[rank: 0] Seed set to 42
-Loading processor...
-[2026-03-19 17:56:14,711][transformers_modules.OpenGVLab.InternVL2-1B.0d75ccd166b1d0b79446ae6c5d1a4a667f1e6187.configuration_internvl_chat][INFO] - vision_select_layer: -1
-[2026-03-19 17:56:14,711][transformers_modules.OpenGVLab.InternVL2-1B.0d75ccd166b1d0b79446ae6c5d1a4a667f1e6187.configuration_internvl_chat][INFO] - ps_version: v2
-[2026-03-19 17:56:14,711][transformers_modules.OpenGVLab.InternVL2-1B.0d75ccd166b1d0b79446ae6c5d1a4a667f1e6187.configuration_internvl_chat][INFO] - min_dynamic_patch: 1
-[2026-03-19 17:56:14,711][transformers_modules.OpenGVLab.InternVL2-1B.0d75ccd166b1d0b79446ae6c5d1a4a667f1e6187.configuration_internvl_chat][INFO] - max_dynamic_patch: 12
-Building training datamodule...
-[2026-03-19 17:56:15,141][transformers_modules.OpenGVLab.InternVL2-1B.0d75ccd166b1d0b79446ae6c5d1a4a667f1e6187.configuration_internvl_chat][INFO] - vision_select_layer: -1
-[2026-03-19 17:56:15,141][transformers_modules.OpenGVLab.InternVL2-1B.0d75ccd166b1d0b79446ae6c5d1a4a667f1e6187.configuration_internvl_chat][INFO] - ps_version: v2
-[2026-03-19 17:56:15,141][transformers_modules.OpenGVLab.InternVL2-1B.0d75ccd166b1d0b79446ae6c5d1a4a667f1e6187.configuration_internvl_chat][INFO] - min_dynamic_patch: 1
-[2026-03-19 17:56:15,141][transformers_modules.OpenGVLab.InternVL2-1B.0d75ccd166b1d0b79446ae6c5d1a4a667f1e6187.configuration_internvl_chat][INFO] - max_dynamic_patch: 12
-Found 171 routes in /u/xhuang10/code/simlingodatabase/simlingo
-Use 169 routes.
-  0%|          | 0/169 [00:00<?, ?it/s]  2%|▏         | 3/169 [00:00<00:07, 22.84it/s]  4%|▎         | 6/169 [00:00<00:09, 17.12it/s]  5%|▍         | 8/169 [00:00<00:09, 16.18it/s]  7%|▋         | 11/169 [00:00<00:08, 17.70it/s]  8%|▊         | 14/169 [00:00<00:07, 20.11it/s] 10%|█         | 17/169 [00:00<00:08, 18.31it/s] 11%|█         | 19/169 [00:01<00:09, 15.93it/s] 12%|█▏        | 21/169 [00:01<00:09, 16.22it/s] 14%|█▎        | 23/169 [00:01<00:08, 16.63it/s] 15%|█▍        | 25/169 [00:01<00:09, 15.92it/s] 16%|█▌        | 27/169 [00:01<00:09, 14.23it/s] 17%|█▋        | 29/169 [00:01<00:10, 13.51it/s] 18%|█▊        | 31/169 [00:01<00:09, 14.28it/s] 20%|█▉        | 33/169 [00:02<00:10, 13.28it/s] 21%|██▏       | 36/169 [00:02<00:08, 14.90it/s] 22%|██▏       | 38/169 [00:02<00:08, 15.12it/s] 24%|██▎       | 40/169 [00:02<00:08, 16.02it/s] 25%|██▌       | 43/169 [00:02<00:07, 17.17it/s] 27%|██▋       | 45/169 [00:02<00:07, 16.54it/s] 28%|██▊       | 47/169 [00:02<00:08, 15.20it/s] 29%|██▉       | 49/169 [00:03<00:07, 15.68it/s] 30%|███       | 51/169 [00:03<00:08, 14.62it/s] 31%|███▏      | 53/169 [00:03<00:07, 15.32it/s] 33%|███▎      | 55/169 [00:03<00:07, 16.19it/s] 34%|███▎      | 57/169 [00:03<00:08, 13.15it/s] 35%|███▍      | 59/169 [00:03<00:08, 12.65it/s] 37%|███▋      | 62/169 [00:04<00:07, 14.51it/s] 38%|███▊      | 64/169 [00:04<00:07, 14.97it/s] 39%|███▉      | 66/169 [00:04<00:07, 14.02it/s] 40%|████      | 68/169 [00:04<00:07, 14.29it/s] 42%|████▏     | 71/169 [00:04<00:06, 16.16it/s] 43%|████▎     | 73/169 [00:04<00:06, 14.98it/s] 44%|████▍     | 75/169 [00:04<00:06, 15.62it/s] 46%|████▌     | 77/169 [00:04<00:05, 16.24it/s] 48%|████▊     | 81/169 [00:05<00:04, 20.28it/s] 50%|████▉     | 84/169 [00:05<00:04, 21.06it/s] 51%|█████▏    | 87/169 [00:05<00:03, 23.20it/s] 53%|█████▎    | 90/169 [00:05<00:04, 18.61it/s] 55%|█████▌    | 93/169 [00:05<00:04, 17.99it/s] 56%|█████▌    | 95/169 [00:05<00:04, 17.37it/s] 58%|█████▊    | 98/169 [00:06<00:03, 17.89it/s] 59%|█████▉    | 100/169 [00:06<00:04, 16.80it/s] 60%|██████    | 102/169 [00:06<00:05, 12.49it/s] 62%|██████▏   | 104/169 [00:06<00:04, 13.54it/s] 63%|██████▎   | 106/169 [00:06<00:04, 13.24it/s] 64%|██████▍   | 109/169 [00:06<00:04, 14.99it/s] 66%|██████▌   | 111/169 [00:06<00:03, 15.48it/s] 67%|██████▋   | 113/169 [00:07<00:03, 16.42it/s] 68%|██████▊   | 115/169 [00:07<00:03, 15.39it/s] 70%|██████▉   | 118/169 [00:07<00:02, 17.77it/s] 71%|███████   | 120/169 [00:07<00:02, 17.84it/s] 73%|███████▎  | 123/169 [00:07<00:02, 16.88it/s] 74%|███████▍  | 125/169 [00:07<00:02, 16.78it/s] 75%|███████▌  | 127/169 [00:07<00:02, 16.96it/s] 76%|███████▋  | 129/169 [00:08<00:02, 16.49it/s] 79%|███████▉  | 134/169 [00:08<00:01, 21.95it/s] 81%|████████  | 137/169 [00:08<00:01, 21.32it/s] 83%|████████▎ | 140/169 [00:08<00:01, 20.49it/s] 85%|████████▍ | 143/169 [00:08<00:01, 19.28it/s] 86%|████████▌ | 145/169 [00:08<00:01, 19.03it/s] 88%|████████▊ | 148/169 [00:08<00:01, 19.62it/s] 89%|████████▉ | 150/169 [00:09<00:01, 17.21it/s] 90%|████████▉ | 152/169 [00:09<00:01, 15.65it/s] 92%|█████████▏| 155/169 [00:09<00:00, 16.59it/s] 93%|█████████▎| 157/169 [00:09<00:00, 16.22it/s] 94%|█████████▍| 159/169 [00:09<00:00, 13.26it/s] 95%|█████████▌| 161/169 [00:09<00:00, 14.14it/s] 96%|█████████▋| 163/169 [00:10<00:00, 14.64it/s] 98%|█████████▊| 166/169 [00:10<00:00, 16.72it/s] 99%|█████████▉| 168/169 [00:10<00:00, 14.57it/s]100%|██████████| 169/169 [00:10<00:00, 16.29it/s]
-[train samples]: Loading 20565 images from database/simlingo for bucket all
-Total amount of routes: 338
-Crashed routes: 0
-Perfect routes: 169
-Fail reasons: {}
-Found 171 routes in /u/xhuang10/code/simlingodatabase/simlingo
-Use 2 routes.
-  0%|          | 0/2 [00:00<?, ?it/s]100%|██████████| 2/2 [00:00<00:00, 33.18it/s]
-[val samples]: Loading 232 images from database/simlingo for bucket all
-Total amount of routes: 4
-Crashed routes: 0
-Perfect routes: 2
-Fail reasons: {}
-Found 171 routes in /u/xhuang10/code/simlingodatabase/simlingo
-Using Town12 for training
-Use 171 routes.
-  0%|          | 0/171 [00:00<?, ?it/s]100%|██████████| 171/171 [00:00<00:00, 53424.65it/s]
-[train samples]: Loading 0 images from database/simlingo for bucket all
-Total amount of routes: 171
-Crashed routes: 0
-Perfect routes: 0
-Fail reasons: {}
-Found 171 routes in /u/xhuang10/code/simlingodatabase/simlingo
-Using Town13 for validation
-Use 0 routes.
-0it [00:00, ?it/s]0it [00:00, ?it/s]
-[val samples]: Loading 0 images from database/simlingo for bucket all
-Total amount of routes: 0
-Crashed routes: 0
-Perfect routes: 0
-Fail reasons: {}
-[91mDatasets with 0 samples: {'all_dreamer'}[00m
-[91mContinue without this bucket.[00m
-Num samples: 41130
-Num samples all: 20565
-Getting one batch from train dataloader...
->>> about to call get_user_selected_batch
->>> entered get_user_selected_batch
-Searching dataloader for target measurement:
-/u/xhuang10/code/simlingo/database/simlingo/data/simlingo/lb1_split/routes_training/ControlLoss/Town05_Rep0_Town05_Scenario1_0_route0_01_11_09_29_21/measurements/0164.json.gz
-[search] batch_idx=0 run_id=/u/xhuang10/code/simlingo/database/simlingo/data/simlingo/lb1_split/routes_training/ControlLoss/Town05_Rep0_Town05_Scenario1_0_route0_01_11_09_29_21/measurements/0164.json.gz
-Found target batch at dataloader step 0
->>> returned from get_user_selected_batch
-
-========= Batch Information =========
-type(batch): <class 'simlingo_training.utils.custom_types.DrivingExample'>
-decoded run_id: /u/xhuang10/code/simlingo/database/simlingo/data/simlingo/lb1_split/routes_training/ControlLoss/Town05_Rep0_Town05_Scenario1_0_route0_01_11_09_29_21/measurements/0164.json.gz
-========= Batch Information =========
-
-Building model...
-[2026-03-19 17:56:27,700][transformers_modules.OpenGVLab.InternVL2-1B.0d75ccd166b1d0b79446ae6c5d1a4a667f1e6187.configuration_internvl_chat][INFO] - vision_select_layer: -1
-[2026-03-19 17:56:27,700][transformers_modules.OpenGVLab.InternVL2-1B.0d75ccd166b1d0b79446ae6c5d1a4a667f1e6187.configuration_internvl_chat][INFO] - ps_version: v2
-[2026-03-19 17:56:27,700][transformers_modules.OpenGVLab.InternVL2-1B.0d75ccd166b1d0b79446ae6c5d1a4a667f1e6187.configuration_internvl_chat][INFO] - min_dynamic_patch: 1
-[2026-03-19 17:56:27,700][transformers_modules.OpenGVLab.InternVL2-1B.0d75ccd166b1d0b79446ae6c5d1a4a667f1e6187.configuration_internvl_chat][INFO] - max_dynamic_patch: 12
-[2026-03-19 17:56:28,734][transformers_modules.OpenGVLab.InternVL2-1B.0d75ccd166b1d0b79446ae6c5d1a4a667f1e6187.modeling_internvl_chat][INFO] - num_image_token: 256
-[2026-03-19 17:56:28,734][transformers_modules.OpenGVLab.InternVL2-1B.0d75ccd166b1d0b79446ae6c5d1a4a667f1e6187.modeling_internvl_chat][INFO] - ps_version: v2
-Flash Attention 2.0 only supports torch.float16 and torch.bfloat16 dtypes, but the current dype in Qwen2ForCausalLM is torch.float32. You should run training or inference using Automatic Mixed-Precision via the `with torch.autocast(device_type='torch_device'):` decorator, or load the model with the `torch_dtype` argument. Example: `model = AutoModel.from_pretrained("openai/whisper-tiny", attn_implementation="flash_attention_2", torch_dtype=torch.float16)`
-[91mUsing OpenGVLab/InternVL2-1B as the image encoder.[0m
-[2026-03-19 17:56:29,538][transformers_modules.OpenGVLab.InternVL2-1B.0d75ccd166b1d0b79446ae6c5d1a4a667f1e6187.configuration_internvl_chat][INFO] - vision_select_layer: -1
-[2026-03-19 17:56:29,538][transformers_modules.OpenGVLab.InternVL2-1B.0d75ccd166b1d0b79446ae6c5d1a4a667f1e6187.configuration_internvl_chat][INFO] - ps_version: v2
-[2026-03-19 17:56:29,539][transformers_modules.OpenGVLab.InternVL2-1B.0d75ccd166b1d0b79446ae6c5d1a4a667f1e6187.configuration_internvl_chat][INFO] - min_dynamic_patch: 1
-[2026-03-19 17:56:29,539][transformers_modules.OpenGVLab.InternVL2-1B.0d75ccd166b1d0b79446ae6c5d1a4a667f1e6187.configuration_internvl_chat][INFO] - max_dynamic_patch: 12
-[2026-03-19 17:56:29,619][transformers_modules.OpenGVLab.InternVL2-1B.0d75ccd166b1d0b79446ae6c5d1a4a667f1e6187.modeling_internvl_chat][INFO] - num_image_token: 256
-[2026-03-19 17:56:29,619][transformers_modules.OpenGVLab.InternVL2-1B.0d75ccd166b1d0b79446ae6c5d1a4a667f1e6187.modeling_internvl_chat][INFO] - ps_version: v2
-The input hidden states seems to be silently casted in float32, this might be related to the fact you have upcasted embedding or layer norm layers in float32. We will cast back the input in torch.float16.
-Using PEFT model
-trainable params: 17,596,416 || all params: 647,260,288 || trainable%: 2.7186
-Loading checkpoint from /u/xhuang10/code/simlingo/simlingo_weights/simlingo/checkpoints/epoch=013.ckpt/pytorch_model.pt
-Missing keys: 0
-Unexpected keys: 0
-Warmup...
-Timing...
-iter 01: 1545.01 ms
-iter 02: 1544.68 ms
-iter 03: 1544.00 ms
-iter 04: 1532.19 ms
-iter 05: 1543.92 ms
-iter 06: 1546.16 ms
-iter 07: 1542.51 ms
-iter 08: 1545.16 ms
-iter 09: 1544.18 ms
-iter 10: 1543.55 ms
-iter 11: 1542.06 ms
-iter 12: 1545.01 ms
-iter 13: 1544.86 ms
-iter 14: 1546.56 ms
-iter 15: 1547.86 ms
-iter 16: 1543.19 ms
-iter 17: 1547.91 ms
-iter 18: 1546.45 ms
-iter 19: 1546.94 ms
-iter 20: 1544.56 ms
-
-===== SimLingo Inference Timing =====
-mean: 1544.34 ms
-std : 3.20 ms
-p50 : 1544.77 ms
-p95 : 1547.86 ms
-min : 1532.19 ms
-max : 1547.91 ms

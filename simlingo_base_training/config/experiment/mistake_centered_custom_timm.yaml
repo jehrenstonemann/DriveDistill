@@ -21,7 +21,7 @@ data_module:
     data_path:
       - ${oc.env:SIMLINGO_OFFLINE_DATA_PATH,database/simlingo}
       - ${oc.env:SIMLINGO_MISTAKE_DATA_ROOT,mistake_rollouts}
-    bucket_path: ${oc.env:SIMLINGO_OFFLINE_DATA_PATH,database/simlingo}
+    bucket_path: ${oc.env:SIMLINGO_BUCKET_PATH}
     pred_len: 11
     hist_len: 1
     cut_bottom_quarter: True
@@ -51,7 +51,7 @@ data_module:
     on_policy_mistake_min_recovery_error: 0.0
 
 model:
-  teacher_ckpt: "${oc.env:SIMLINGO_TEACHER_CKPT,'/u/xhuang10/code/simlingo/simlingo_weights/simlingo/checkpoints/epoch=013.ckpt'}"
+  teacher_ckpt: ${oc.env:SIMLINGO_TEACHER_CKPT}
   vision_model:
     _target_: simlingo_base_training.models.encoder.custom_encoder.CustomTimmEncoderModel
     variant: "eva02_base_patch14_448"
@@ -88,7 +88,7 @@ gpus: 1
 val_every_n_epochs: 1
 name: mistake_centered_custom_timm
 enable_wandb: true
-wandb_project: simlingo_base
+wandb_project: drivedistill
 
 hydra:
   run:

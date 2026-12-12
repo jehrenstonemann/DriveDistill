@@ -68,7 +68,7 @@ class DrivingModelConfig:
 @dataclass
 class DistillDrivingModelConfig(DrivingModelConfig):
     # Frozen teacher checkpoint path (simlingo_training model)
-    teacher_ckpt: str = "/ocean/projects/cis260009p/huaz/project/simlingo/model/simlingo/checkpoints/epoch=013.ckpt"
+    teacher_ckpt: str = ""
 
     # Distillation loss weights
     distill_gt_w: float = 1.0        # ground-truth supervised MSE
@@ -82,6 +82,7 @@ class DistillDrivingModelConfig(DrivingModelConfig):
     distill_waypoint_mistake_threshold: float = 0.0
     distill_waypoint_normalize_by_batch: bool = False
     teacher_native_inference: bool = False
+    teacher_prompt_inference: bool = True
     freeze_student_backbone: bool = False
     train_student_waypoint_head_only: bool = False
     max_relative_head_drift: float = 0.0
@@ -191,7 +192,7 @@ class TrainConfig:
 
     output_root: str = "${hydra:runtime.cwd}"   # 默认 repo 根目录
     enable_wandb: bool = True
-    wandb_project: Optional[str] = "simlingo_base"
+    wandb_project: Optional[str] = "drivedistill"
     if debug:
         wandb_name: Optional[str] = f"debug"
         gpus: int = 1

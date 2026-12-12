@@ -114,13 +114,13 @@ model:
   distill_query_w: 0.0
   distill_waypoint_w: 0.0
 
-max_epochs: 30
+max_epochs: 10
 seed: 42
 gpus: 2
 val_every_n_epochs: 2
 name: distill_language
 enable_wandb: true
-wandb_project: simlingo_base
+wandb_project: drivedistill
 
 hydra:
   run:

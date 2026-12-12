@@ -47,8 +47,8 @@ data_module:
   insteval_dataset: null
   base_dataset:
     # data_path: /tmp/p
-    data_path: my_dataset1
-    bucket_path: my_dataset1
+    data_path: ${oc.env:SIMLINGO_OFFLINE_DATA_PATH}
+    bucket_path: ${oc.env:SIMLINGO_BUCKET_PATH}
     pred_len: 11
     hist_len: 1
     cut_bottom_quarter: True
@@ -71,7 +71,7 @@ data_module:
     use_1d_wps: False
 
 model:
-  teacher_ckpt: "/u/zhua/simlingo/model/simlingo/checkpoints/epoch=013.ckpt"
+  teacher_ckpt: ${oc.env:SIMLINGO_TEACHER_CKPT}
   # ---- student vision backbone ----
   vision_model:
     _target_: simlingo_base_training.models.encoder.custom_encoder.CustomTimmEncoderModel
@@ -107,7 +107,7 @@ gpus: 1
 val_every_n_epochs: 2
 name: distill_custom_timm
 enable_wandb: true
-wandb_project: simlingo_base
+wandb_project: drivedistill
 
 hydra:
   run:

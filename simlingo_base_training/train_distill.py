@@ -5,7 +5,7 @@ Uses simlingo_training's DataModule (teacher needs full prompt + InternVL2 image
 Model: simlingo_base_training.models.distill_driving.DistillDrivingModel
 
 Run:
-    python simlingo_base_training/train_distill.py +experiment=distill_custom_timm
+    python -m simlingo_base_training.train_distill experiment=distill_custom_timm
 """
 
 import os
@@ -23,6 +23,19 @@ from transformers import AutoProcessor
 from simlingo_base_training.config import TrainConfig, register_configs
 from simlingo_base_training.models.distill_driving import DistillDrivingModel
 from simlingo_base_training.utils.logging_project import setup_logging
+
+
+def _load_initial_weights(model, path):
+    """Warm-start weights from Lightning, exported state dicts or DeepSpeed."""
+    if os.path.isdir(path):
+        state = get_fp32_state_dict_from_zero_checkpoint(path)
+    else:
+        state = torch.load(path, map_location="cpu")
+        state = state.get("state_dict", state.get("module", state))
+    state = {(key[len("module."):] if key.startswith("module.") else key): value for key, value in state.items()}
+    if not set(state).intersection(model.state_dict()):
+        raise ValueError("Initial checkpoint has no matching model parameters")
+    return model.load_state_dict(state, strict=False)
 
 
 @hydra.main(config_path="config", config_name="config", version_base="1.1")
@@ -79,11 +92,7 @@ def main(cfg: TrainConfig):
     model = hydra.utils.instantiate(cfg.model)
 
     if cfg.checkpoint is not None:
-        if os.path.isdir(cfg.checkpoint):
-            state_dict = get_fp32_state_dict_from_zero_checkpoint(cfg.checkpoint)
-        else:
-            state_dict = torch.load(cfg.checkpoint, map_location="cpu")
-        model.load_state_dict(state_dict, strict=False)
+        _load_initial_weights(model, cfg.checkpoint)
 
     print(OmegaConf.to_yaml(cfg))
     os.environ["WANDB_DISABLE_CODE"] = "True"

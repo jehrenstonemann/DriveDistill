@@ -103,6 +103,7 @@ class DistillDrivingModel(pl.LightningModule):
         distill_waypoint_mistake_threshold: float = 0.0,
         distill_waypoint_normalize_by_batch: bool = False,
         teacher_native_inference: bool = False,
+        teacher_prompt_inference: bool = True,
         freeze_student_backbone: bool = False,
         train_student_waypoint_head_only: bool = False,
         max_relative_head_drift: float = 0.0,
@@ -191,6 +192,7 @@ class DistillDrivingModel(pl.LightningModule):
         self.distill_waypoint_mistake_threshold = distill_waypoint_mistake_threshold
         self.distill_waypoint_normalize_by_batch = distill_waypoint_normalize_by_batch
         self.teacher_native_inference = teacher_native_inference
+        self.teacher_prompt_inference = teacher_prompt_inference
         self.max_relative_head_drift = max_relative_head_drift
         self._head_anchors: Dict[str, Tensor] = {}
 
@@ -467,7 +469,9 @@ class DistillDrivingModel(pl.LightningModule):
             else:
             # Teacher full adaptor outputs — inference=True → uses prompt_inference (question only,
             # no CoT answer text), so waypoint predictions are NOT conditioned on the answer.
-                t_adaptor_dict = self.teacher.adaptors(teacher_batch, inference=True)
+                t_adaptor_dict = self.teacher.adaptors(
+                    teacher_batch, inference=self.teacher_prompt_inference
+                )
 
                 if do_timing:
                     t1_adaptor = self._sync()

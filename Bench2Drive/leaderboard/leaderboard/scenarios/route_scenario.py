@@ -232,6 +232,10 @@ class RouteScenario(BasicScenario):
                 new_parked_vehicles.append(carla.command.SpawnActor(mesh_bp, slot_transform))
                 self.available_parking_locations.remove(slot)
 
+        # Empty batches do not change the world and need no CARLA RPC.
+        if not new_parked_vehicles:
+            return
+
         # Add the actors to _parked_ids
         for response in CarlaDataProvider.get_client().apply_batch_sync(new_parked_vehicles):
             if not response.error:
