@@ -114,7 +114,7 @@ class TrainConfig:
         # wandb_name: Optional[str] = f"debug"
         name: Optional[str] = "test"
         wandb_name: Optional[str] = f"{time.strftime('%Y_%m_%d_%H_%M_%S')}"
-    
+
 
     # max_steps: int = 100_000
     max_epochs: int = 20
