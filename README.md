@@ -1,8 +1,8 @@
 # DriveDistill
 
-[![Project website](docs/assets/website-badge.svg)](https://drivedistill.github.io/)
-
 **A Unified Distillation Framework for Real-Time Autonomous Driving with Vision-Language-Action Models**
+
+<a href="https://drivedistill.github.io/" target="_blank" rel="noopener noreferrer"><img src="docs/assets/website-badge.svg" alt="Project website"></a>
 
 DriveDistill transfers driving and language capabilities from large VLA teachers
 to compact students. It combines offline feature and trajectory distillation with
