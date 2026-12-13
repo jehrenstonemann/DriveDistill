@@ -1,5 +1,7 @@
 # DriveDistill
 
+[![Project website](docs/assets/website-badge.svg)](https://drivedistill.github.io/)
+
 **A Unified Distillation Framework for Real-Time Autonomous Driving with Vision-Language-Action Models**
 
 DriveDistill transfers driving and language capabilities from large VLA teachers
@@ -12,8 +14,6 @@ the driving policy remains frozen.
 | --- | --- | --- |
 | [SimLingo](simlingo/README.md) | SimLingo / InternVL2 | Closed-loop CARLA / Bench2Drive |
 | [OmniDrive](omnidrive/README.md) | OmniDrive | Six-camera, open-loop nuScenes |
-
-[Project page source](https://github.com/jehrenstonemann/drivedistill.github.io)
 
 ## Prerequisites
 
