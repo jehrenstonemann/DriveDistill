@@ -2,6 +2,10 @@
 
 **A Unified Distillation Framework for Real-Time Autonomous Driving with Vision-Language-Action Models**
 
+Xiangyu Huang, Zhenlin Hua, Qiaoan Shen, Han Zhou, Shounak Sural and Ragunathan Rajkumar
+
+_Carnegie Mellon University_
+
 <a href="https://drivedistill.github.io/" target="_blank" rel="noopener noreferrer"><img src="docs/assets/website-badge.svg" alt="Project website"></a>
 
 DriveDistill transfers driving and language capabilities from large VLA teachers
