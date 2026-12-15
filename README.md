@@ -6,7 +6,7 @@ Xiangyu Huang, Zhenlin Hua, Qiaoan Shen, Han Zhou, Shounak Sural and Ragunathan 
 
 _Carnegie Mellon University_
 
-<a href="https://drivedistill.github.io/" target="_blank" rel="noopener noreferrer"><img src="docs/assets/website-badge.svg" alt="Project website"></a>
+<a href="https://drivedistill.github.io/" target="_blank" rel="noopener noreferrer"><img src="docs/assets/website-badge.svg" alt="Project website"></a> <a href="https://arxiv.org/abs/2612.21380" target="_blank" rel="noopener noreferrer"><img src="docs/assets/paper-badge.svg" alt="Paper"></a>
 
 DriveDistill transfers driving and language capabilities from large VLA teachers
 to compact students. It combines offline feature and trajectory distillation with
