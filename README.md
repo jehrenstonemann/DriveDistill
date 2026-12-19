@@ -8,6 +8,8 @@ _Carnegie Mellon University_
 
 <a href="https://drivedistill.github.io/" target="_blank" rel="noopener noreferrer"><img src="docs/assets/website-badge.svg" alt="Project website"></a> <a href="https://arxiv.org/abs/2612.21380" target="_blank" rel="noopener noreferrer"><img src="docs/assets/paper-badge.svg" alt="Paper"></a>
 
+**Model release:** Code and pretrained checkpoints for all four student model variants will be released before **December 25, 2026**.
+
 DriveDistill transfers driving and language capabilities from large VLA teachers
 to compact students. It combines offline feature and trajectory distillation with
 supervision on student-visited driving states and student-generated language
